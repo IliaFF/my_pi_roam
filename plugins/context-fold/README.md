@@ -1,0 +1,5 @@
+# Context Fold
+
+This Pi Roam plugin reduces model-request size without rewriting the transcript or calling a model to summarize. Once estimated message size exceeds 45% of the selected model's context window, eligible old text tool results are replaced for that request with a short literal preview and a transcript entry ID. `recall_folded` reads the original in pages of 8,000 characters, including after built-in compaction as long as the original entry is still in the conversation's history.
+
+The latest exchange, the last roughly 3,000 tokens, error results, images, user messages, assistant replies, and reasoning blocks are left alone. A result without a verifiable transcript match is never folded. The marker estimate uses four characters per token and is not provider billing telemetry. Roam still runs its own compaction; this plugin neither overrides it nor promises to delay it. It does not import the terminal extension's seed index, handoff, or prompt-cache ladder. Disable the plugin to stop folding future requests; all original data stays in the transcript.
