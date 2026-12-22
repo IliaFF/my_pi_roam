@@ -1,0 +1,12 @@
+{
+  "name": "pi-roam-browser-tests",
+  "dependencies": {
+    "@sparticuz/chromium": "^140.0.0",
+    "esbuild": "^0.25.9",
+    "playwright-core": "^1.55.0"
+  },
+  "private": true,
+  "scripts": {
+    "test": "node --test *.test.mjs"
+  }
+}

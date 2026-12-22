@@ -1,0 +1,6 @@
+{
+  "name": "my-pi-roam.codex-search",
+  "version": "0.1.0",
+  "title": "Codex Web Search",
+  "description": "Search the public web with the session's OpenAI Codex sign-in."
+}

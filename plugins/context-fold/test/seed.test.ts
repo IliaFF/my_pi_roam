@@ -68,7 +68,19 @@ test("handoff reaches only one matching composer, in either mount order, and exp
   receiveSeed(b, (text) => received.push(text))();
   stop(); other();
   stageSeed(a, "stale");
-  t.mock.timers.tick(120_000);
+  t.mock.timers.tick(86_400_000);
   receiveSeed(a, (text) => received.push(text))();
   assert.deepEqual(received, ["early", "late"]);
+});
+
+test("draft stays scoped to the intended person and survives a failed insert", () => {
+  const id = "new" as SessionId;
+  const received: string[] = [];
+  stageSeed(id, "private seed", "owner");
+  receiveSeed(id, (text) => received.push(text), "other")();
+  assert.equal(received.length, 0);
+  receiveSeed(id, () => { throw new Error("not mounted"); }, "owner")();
+  receiveSeed(id, (text) => received.push(text), "owner")();
+  receiveSeed(id, (text) => received.push(text), "owner")();
+  assert.deepEqual(received, ["private seed"]);
 });

@@ -55,9 +55,26 @@ export function useCacheGuard(ref: RefObject<HTMLElement | null>, notice: string
         event.stopImmediatePropagation();
       } catch { /* Missing selectors or unsupported dialog: let the original send through. */ }
     };
+    // The menu lives in a portal. Its trigger stays in this composer and Base UI
+    // marks that exact trigger while open. Confirm synchronously so menu focus
+    // management cannot unmount the item before its original click is handled.
+    const menuClick = (event: MouseEvent) => {
+      if (event.defaultPrevented || !(event.target instanceof Element)) return;
+      const item = event.target.closest("[data-composer-send-as], [data-composer-send-to]");
+      if (!item?.closest("[data-composer-send-menu]:not([data-closed])")) return;
+      const button = panel.querySelector("[data-composer-send]:enabled");
+      if (!button?.parentElement?.hasAttribute("data-popup-open")) return;
+      const route = item.getAttribute("data-composer-send-to");
+      if (route !== "agent" && (route !== null || chat() === "on")) return;
+      if (!pending && window.confirm(notice)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+    panel.ownerDocument?.addEventListener("click", menuClick, true);
     panel.addEventListener("keydown", intercept, true);
     panel.addEventListener("click", intercept, true);
     return () => {
+      panel.ownerDocument?.removeEventListener("click", menuClick, true);
       panel.removeEventListener("keydown", intercept, true);
       panel.removeEventListener("click", intercept, true);
       pending?.remove();

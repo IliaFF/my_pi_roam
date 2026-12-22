@@ -1,7 +1,7 @@
-import { defineFacet, sessionOf, type SessionId } from "@earendil-works/pi-roam/v1";
+import { defineFacet, Translations, sessionOf, type SessionId } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { AgentConversation, ROOT_MAIN, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { type Command, command, type EntryRecord, SheetFrame, useAction, useCommand, useHeld, useLinks, useLocate, useWorkspace } from "@earendil-works/pi-roam/v1/web";
+import { type Command, command, type EntryRecord, SheetFrame, useAction, useCommand, useHeld, useLinks, useMe, useLocate, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { SessionView } from "@earendil-works/pi-roam/v1/transcript";
 import { composerPart, type ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useState } from "react";
@@ -21,16 +21,19 @@ const Settings: Command = { id: contextFold.id("settings"), title: messages.mess
 const NO_READ = [] as const;
 
 export default defineFacet((_host, self) => {
+  self.contribute(Translations, messages.translations);
   command(self, Handoff);
   command(self, Settings);
   composerPart(self, { slot: "below", part: contextFold.id("handoff-controls"), component: Commands });
 });
 
 function Commands({ where, insert }: ComposerButtonProps) {
+  const me = useMe();
+  const person = me?.kind === "person" ? me.person : undefined;
   useEffect(() => {
-    if (where.session === undefined || where.conversation !== ROOT_MAIN) return;
-    return receiveSeed(where.session, insert);
-  }, [where.session, where.conversation, insert]);
+    if (!person || where.session === undefined || where.conversation !== ROOT_MAIN) return;
+    return receiveSeed(where.session, insert, person);
+  }, [where.session, where.conversation, insert, person]);
   if (where.session === undefined || where.conversation === undefined) return null;
   return <>
     <CacheBadge session={where.session} conversation={where.conversation} />
@@ -62,6 +65,7 @@ function HandoffSheet({ read, session, conversation, close }: {
   session: SessionId; conversation: ConversationKey; close: () => void;
 }) {
   const action = useAction(read);
+  const me = useMe();
   const from = useLocate({ kind: "workspace", workspace: session });
   const parent = from.kind === "ready" ? from.path.at(-2)?.workspace : undefined;
   const parentHold = useWorkspace(parent, NO_READ);
@@ -95,7 +99,7 @@ function HandoffSheet({ read, session, conversation, close }: {
     } else if (result.kind === "failed") setError(result.error);
   };
   const openNew = async () => {
-    if (make === undefined || seed === undefined) return;
+    if (make === undefined || seed === undefined || me?.kind !== "person") return;
     setError(undefined);
     const currentSeed = seed;
     const result = await create.run(async (ctx) => {
@@ -109,7 +113,7 @@ function HandoffSheet({ read, session, conversation, close }: {
     });
     if (result.kind === "failed") { setError(result.error); return; }
     if (result.kind !== "done") return;
-    stageSeed(result.value, currentSeed);
+    stageSeed(result.value, currentSeed, me.person);
     links.open({ kind: "workspace", workspace: result.value }, { kind: "view", view: SessionView });
     close();
   };

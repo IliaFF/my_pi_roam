@@ -1,5 +1,6 @@
 # Changelog
 ## [0.6.0]
+- Guard the portaled Send menu and recover pending handoff drafts on same-tab reload.
 
 - Add fold progress, cost and cache indicators, optional confirmation, cold streak and wire advisories.
 - Expose budget, aggressive mode, optional idle trigger, and footer controls.
