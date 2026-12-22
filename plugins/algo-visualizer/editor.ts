@@ -231,7 +231,10 @@ export function createEditor(container: HTMLElement, onSelect: (line: number, ch
     }
   }
   input.addEventListener("scroll", paint);
-  const resize = new ResizeObserver(update);
+  const resize = new ResizeObserver(() => {
+    update();
+    if (input.matches(":focus") && input.clientHeight) followCaret();
+  });
   resize.observe(input);
 
   return {

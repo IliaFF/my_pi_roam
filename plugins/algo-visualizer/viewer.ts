@@ -1,3 +1,4 @@
+import { trackPanel } from "./panel.ts"
 import {projectGraph} from './projection.js'
 import {createEditor} from './editor.ts'
 
@@ -102,8 +103,9 @@ function draw(grid: HTMLElement, model: any, cards: Map<string, HTMLElement>, se
   }
 }
 
-type Route = {kind: 'overview'|'section'|'files'|'program', item?: any, selected?: string, expanded: Set<string>, zoom: number}
+type Route = {kind: 'overview'|'section'|'files'|'program', item?: any, selected?: string, expanded: Set<string>, zoom: number, manual?:boolean}
 export function mount(root: HTMLElement, snapshot: any, ask: (message:string)=>void): ()=>void {
+  const stopTracking = trackPanel(root)
   const {data, files, freshness} = snapshot
   const sections: any[] = data.sections, entries: any[] = data.entries
   const app = el('div', 'algo'), top = el('nav','bar'), work = el('div','work')
@@ -330,11 +332,11 @@ export function mount(root: HTMLElement, snapshot: any, ask: (message:string)=>v
     for(const n of [...model.nodes].sort(byPosition)) grid.append(card(n))
     const layout=draw(grid,model,cards,n=>select(n,true))
     const value=button('',()=>zoom!(1),'','Сбросить масштаб')
-    let width=0,height=0, left=0, top=0, fitting=false
+    let width=0,height=0, left=0, top=0
     const size=()=>{
       width=view.clientWidth; height=view.clientHeight
       if(!width || !height) return
-      if(fitting && grid.offsetWidth && grid.offsetHeight) route.zoom=Math.min(2,width/grid.offsetWidth,height/grid.offsetHeight)
+      if(!route.manual && grid.offsetWidth && grid.offsetHeight) route.zoom=Math.min(1,Math.max(1,width-2)/grid.offsetWidth,Math.max(1,height-2)/grid.offsetHeight)
       const w=grid.offsetWidth*route.zoom,h=grid.offsetHeight*route.zoom
       left=Math.max(0,(width-w)/2);top=Math.max(0,(height-h)/2)
       grid.style.transform='scale('+route.zoom+')';grid.style.left=left+'px';grid.style.top=top+'px'
@@ -343,9 +345,9 @@ export function mount(root: HTMLElement, snapshot: any, ask: (message:string)=>v
       value.textContent=Math.round(100*route.zoom)+'%'
     }
     zoom=(z,x=width/2,y=height/2)=>{
-      fitting=false
+      route.manual=true
       const old=route.zoom
-      route.zoom=Math.min(2,Math.max(Math.min(old,.25),z))
+      route.zoom=Math.min(2,Math.max(Math.min(old,.05),z))
       const ratio=route.zoom/old
       const dx=(view.scrollLeft+x-left)*ratio-x,dy=(view.scrollTop+y-top)*ratio-y
       size();view.scrollTo(dx+left,dy+top)
@@ -356,7 +358,7 @@ export function mount(root: HTMLElement, snapshot: any, ask: (message:string)=>v
       view.scrollTo(left+(c.offsetLeft+c.offsetWidth/2)*route.zoom-width/2,top+(c.offsetTop-20)*route.zoom)
     }
     const fit=()=>{
-      fitting=true;size();view.scrollTo(0,0)
+      route.manual=false;size();view.scrollTo(0,0)
     }
     tools.append(button('−',()=>zoom!(route.zoom-.1),'','Уменьшить'),value,button('+',()=>zoom!(route.zoom+.1),'','Увеличить'),button('Вписать',fit),button('◎',center,'','Вернуться к текущему узлу'))
     const lock=button('Фиксировать детали',()=>{locked=!locked;lock.setAttribute('aria-pressed',String(locked))},'','Открывать разделы со свёрнутыми блоками')
@@ -368,7 +370,7 @@ export function mount(root: HTMLElement, snapshot: any, ask: (message:string)=>v
     view.onwheel=e=>{
       if(!e.ctrlKey && !e.metaKey)return
       e.preventDefault(); const r=view.getBoundingClientRect()
-      zoom!(route.zoom*Math.exp(-e.deltaY*.002),e.clientX-r.left,e.clientY-r.top)
+      zoom!(route.zoom*Math.exp(-e.deltaY*.002),(e.clientX-r.left)*view.offsetWidth/r.width,(e.clientY-r.top)*view.offsetHeight/r.height)
     }
     view.onpointerdown=e=>{
       if(e.button!==1)return
@@ -378,7 +380,6 @@ export function mount(root: HTMLElement, snapshot: any, ask: (message:string)=>v
     }
     view.onmousedown=e=>{if(e.button===1)e.preventDefault()}
     view.onlostpointercapture=stopDrag
-    fitting=route.kind==='overview' && !route.selected && grid.offsetHeight<Math.max(1,view.clientHeight)*3
     layout();size();center()
     observer=new ResizeObserver(()=>{
       if(!grid.isConnected)return
@@ -486,5 +487,5 @@ export function mount(root: HTMLElement, snapshot: any, ask: (message:string)=>v
   }
   if(allFiles.length) show((allFiles.find(e=>available(e.path))||allFiles[0]).path)
   render()
-  return ()=>{disposed=true;observer?.disconnect();window.removeEventListener('blur',stopDrag);editor.destroy();app.remove()}
+  return ()=>{disposed=true;stopTracking();observer?.disconnect();window.removeEventListener('blur',stopDrag);editor.destroy();app.remove()}
 }

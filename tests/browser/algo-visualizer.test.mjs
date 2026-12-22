@@ -166,29 +166,88 @@ test("Algo Visualizer: graph, source, reverse, pseudocode and a question", async
         .filter({ hasText: "Рёбра" })
         .waitFor();
       // Move from line 36 through blank lines and indentation, without the mouse.
-      await page.emulateMedia({reducedMotion:'no-preference'});
-      await page.locator('main').evaluate(el=>el.style.height='450px');
-      const input=page.locator('.av-editor textarea');
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.locator("main").evaluate((el) => (el.style.height = "450px"));
+      const input = page.locator(".av-editor textarea");
       async function walk(key, count, line) {
-        for (let i=0;i<count;i++) await page.keyboard.down(key);
+        for (let i = 0; i < count; i++) await page.keyboard.down(key);
         await page.keyboard.up(key);
-        assert.equal(await input.evaluate(el=>el.value.slice(0,el.selectionEnd).split('\n').length),line);
-        const caret=await page.locator('.av-caret').boundingBox();
-        const box=await input.boundingBox();
-        assert.ok(caret && caret.y>=box.y && caret.y+caret.height<=box.y+box.height);
-        assert.ok(await page.locator('.selected').evaluate(el=>{
-          const box=el.closest('.viewport').getBoundingClientRect();const r=el.getBoundingClientRect();
-          return r.bottom>box.top && r.top<box.bottom;
-        }));
+        assert.equal(
+          await input.evaluate(
+            (el) => el.value.slice(0, el.selectionEnd).split("\n").length,
+          ),
+          line,
+        );
+        const caret = await page.locator(".av-caret").boundingBox();
+        const box = await input.boundingBox();
+        assert.ok(
+          caret &&
+            caret.y >= box.y &&
+            caret.y + caret.height <= box.y + box.height,
+        );
+        assert.ok(
+          await page.locator(".selected").evaluate((el) => {
+            const box = el.closest(".viewport").getBoundingClientRect();
+            const r = el.getBoundingClientRect();
+            return r.bottom > box.top && r.top < box.bottom;
+          }),
+        );
       }
-      await page.keyboard.press('Home');
-      await walk('ArrowDown',30,66);
-      await walk('ArrowUp',30,36);
+      await page.keyboard.press("Home");
+      await walk("ArrowDown", 30, 66);
+      await walk("ArrowUp", 30, 36);
       await click("Граф");
       await page.locator('.av-gutter [data-line="35"]').click();
-      await walk("ArrowDown",30,66);
-      await walk("ArrowUp",30,36);
+      await walk("ArrowDown", 30, 66);
+      await walk("ArrowUp", 30, 36);
       assert.ok(await visible());
+    }
+    // The dock can exceed the viewport after a browser zoom or panel restore.
+    await page.evaluate(
+      (s) => window.load(s),
+      pack(dir + "examples/analysis-contract"),
+    );
+    await click("Открыть →");
+    const settle = () =>
+      page.evaluate(
+        () =>
+          new Promise((r) =>
+            requestAnimationFrame(() =>
+              requestAnimationFrame(() => requestAnimationFrame(() => r(true))),
+            ),
+          ),
+      );
+    for (const [width, height, zoom] of [
+      [1080, 620, 1.25],
+      [760, 530, 1],
+      [1440, 940, 0.8],
+    ]) {
+      await page.setViewportSize({ width, height });
+      await page
+        .locator("main")
+        .evaluate(
+          (host, z) =>
+            Object.assign(host.style, {
+              width: "2400px",
+              height: "1600px",
+              zoom: String(z),
+              marginTop: "65px",
+            }),
+          zoom,
+        );
+      await settle();
+      const panel = await page.locator(".algo").boundingBox();
+      assert.ok(panel.width > width - 36 && panel.height > height - 150);
+      assert.ok(
+        panel.x + panel.width <= width + 1 &&
+          panel.y + panel.height <= height + 1,
+      );
+      const graph = await page.locator(".graph").boundingBox();
+      const grid = await page.locator(".grid").boundingBox();
+      assert.ok(
+        grid.width <= graph.width + 1 && grid.height <= graph.height + 1,
+      );
+      assert.ok(grid.x >= graph.x - 1 && grid.y >= graph.y - 1);
     }
     await page.evaluate(() => window.dispose());
     assert.deepEqual(await page.evaluate(() => window.violations), []);

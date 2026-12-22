@@ -102,3 +102,11 @@
 .jumps {display:flex;gap:6px;padding:3px 10px;flex-wrap:wrap}
 .jumps button {font-size:12px;color:var(--link);padding:3px 7px}
 @container (max-width:540px){.work.compare{flex-direction:column}.compare .split{cursor:row-resize}}
+.algo {container-type:size}
+.graph .world {overflow:clip}
+@container (max-height:520px) {
+  .bar,.tools {padding:4px 6px;gap:4px}
+  .intro,.detail {padding:5px 9px;max-height:24%}
+  .tools {max-height:22%}
+  .algo button {padding:3px 6px}
+}

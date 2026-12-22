@@ -58,10 +58,23 @@ function Explorer({ held }: ThingViewProps<typeof MapKind, ["snapshot"]>) {
         display: "flex",
         flexDirection: "column",
         minHeight: 0,
+        minWidth: 0,
+        maxHeight: "100dvh",
+        maxWidth: "100dvw",
+        overflow: "hidden",
         position: "relative",
       }}
     >
-      <div ref={host} style={{ flex: 1, minHeight: 0, overflow: "hidden" }} />
+      <div
+        ref={host}
+        style={{
+          flex: 1,
+          minHeight: 0,
+          minWidth: 0,
+          overflow: "hidden",
+          contain: "size",
+        }}
+      />
       {draft !== undefined && (
         <form
           style={{ padding: 12, borderTop: "1px solid #8886" }}
