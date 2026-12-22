@@ -51,12 +51,14 @@ function Badge(params: { session: SessionId; conversation: ConversationKey }) {
   if (view === undefined || reading === undefined) return null;
   const ru = /^ru\b/i.test(document.documentElement.lang || navigator.language);
   const unit = ru ? "ток/с" : "tok/s";
-  const speed = reading.tps === undefined ? (reading.mode === "waiting" ? (ru ? "ожидание" : "waiting") : "…") :
-    `${reading.mode === "live" ? "≈" : "⌀"}${reading.tps} ${unit}`;
+  const speed = reading.tps === undefined ? (reading.mode === "waiting" ? (ru ? "ожидание" : "waiting") :
+    reading.mode === "tools" ? (ru ? "инструменты" : "tools running") : "…") :
+    `${reading.mode === "live" ? "≈" : "⌀"}${reading.tps} ${unit}` +
+    (reading.mode === "tools" ? (ru ? " · инструменты" : " · tools running") : "");
   const ttft = reading.ttft === undefined ? "" : ` · TTFT ${(reading.ttft / 1000).toFixed(1)}${ru ? "с" : "s"}`;
-  const title = reading.mode === "done"
-    ? (ru ? "Токены по отчёту провайдера / полное время запроса" : "Provider-reported output tokens / full request duration")
-    : (ru ? "Оценка скорости по потоку текста за последнюю секунду" : "Estimated streaming speed over the last second");
+  const title = reading.mode === "done" || reading.mode === "tools"
+    ? (ru ? "Средняя скорость последнего запроса к модели, не скорость выполнения инструментов" : "Average speed of the last model request, not tool execution speed")
+    : (ru ? "Оценка скорости по потоку текста и аргументов инструментов за последнюю секунду" : "Estimated streaming speed from text and tool arguments over the last second");
   return <span className={styles.badge} data-token-speed="" style={{ fontSize: "0.75rem", opacity: 0.8, fontVariantNumeric: "tabular-nums" }}
     title={`${title}. ${ru ? "TTFT — время до первого фрагмента, замеченного этой вкладкой." : "TTFT is time to the first content observed by this tab."}`}>
     ⚡ {speed}{ttft}

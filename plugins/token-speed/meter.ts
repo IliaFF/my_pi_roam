@@ -3,7 +3,7 @@ import type { ConversationView, LiveState } from "@earendil-works/pi-roam/v1/web
 const WINDOW_MS = 1_000;
 
 export type Reading = {
-  readonly mode: "waiting" | "live" | "done";
+  readonly mode: "waiting" | "live" | "tools" | "done";
   readonly tps?: number;
   readonly ttft?: number;
 };
@@ -13,8 +13,10 @@ type Sample = { at: number; count: number };
 function estimate(content: NonNullable<NonNullable<LiveState["generation"]>["message"]>["content"]): number {
   let count = 0;
   for (const part of content) {
-    const text = part.type === "text" ? part.text : part.type === "thinking" ? part.thinking : "";
-    count += text.length / 4;
+    // Roam exposes the parsed partial arguments, not the raw model deltas.
+    const size = part.type === "text" ? part.text.length : part.type === "thinking" ? part.thinking.length :
+      part.name.length + JSON.stringify(part.arguments).length;
+    count += size / 4;
   }
   return count;
 }
@@ -27,6 +29,8 @@ export class Meter {
   #stream: string | undefined;
   #samples: Sample[] = [];
   #final: number | undefined;
+  #tools = false;
+  #toolRate: number | undefined;
 
   observe(view: ConversationView, now: number): void {
     const live = view.docs["pi.live"] as LiveState | undefined;
@@ -58,12 +62,15 @@ export class Meter {
       this.#stream = undefined;
       this.#samples = [];
     }
-    if (run === undefined) {
+    this.#tools = run !== undefined && (live?.tools?.length ?? 0) > 0;
+    if (this.#tools || run === undefined) {
       const last = view.entries.findLast((entry) => entry.kind === "pi.assistant" || entry.kind === "pi.user");
       const response = last?.kind === "pi.assistant" ? last.model?.[0] : undefined;
-      this.#final = response?.role === "assistant" && response.stopReason === "stop" &&
+      const rate = response?.role === "assistant" && response.stopReason === (this.#tools ? "toolUse" : "stop") &&
         response.durationMs !== undefined && response.durationMs > 0 && response.usage.output > 0
         ? Math.round(response.usage.output * 1_000 / response.durationMs) : undefined;
+      if (this.#tools) this.#toolRate = rate;
+      else this.#final = rate;
     }
   }
 
@@ -77,6 +84,8 @@ export class Meter {
       const tps = now - last.at >= WINDOW_MS ? 0 : Math.round((last.count - first.count) * 1_000 / Math.min(WINDOW_MS, now - first.at));
       return { mode: "live", tps, ...ttft };
     }
+    if (this.#tools) return this.#toolRate === undefined ? { mode: "tools", ...ttft } :
+      { mode: "tools", tps: this.#toolRate, ...ttft };
     if (this.#run !== undefined) return { mode: "waiting", ...ttft };
     return this.#final === undefined ? undefined : { mode: "done", tps: this.#final, ...ttft };
   }
