@@ -1,4 +1,11 @@
 # Changelog
+## [0.6.0]
+
+- Add fold progress, cost and cache indicators, optional confirmation, cold streak and wire advisories.
+- Expose budget, aggressive mode, optional idle trigger, and footer controls.
+- Preserve risk evidence and earlier decisions; improve draft delivery and selection of the target view.
+- Attribute usage to the fixed request model and resolve older active entries beyond the first 1,000.
+
 ## [0.5.0]
 
 - Warn about potentially stale prompt caches and estimate the extra catalog-priced input cost.

@@ -24,7 +24,11 @@ export function servePanel(host: Parameters<Parameters<typeof defineFacet>[0]>[0
           durable.snapshot(FoldConfig, id, ctx), durable.snapshot(FoldState, id, ctx),
         ]);
         const items = Object.values(state?.folded ?? {});
+        const conversation = await durable.conversation(id, ctx);
+        const model = (await conversation?.agent(ctx))?.model;
+        const activity = await durable.snapshot(CacheActivity, id, ctx);
         return {
+          progress: model ? activity?.progress[JSON.stringify([model.provider, model.modelId])] ?? null : null,
           settings: settings ?? DEFAULT_SETTINGS,
           events: state?.events ?? 0,
           indexed: items.length,
@@ -36,9 +40,10 @@ export function servePanel(host: Parameters<Parameters<typeof defineFacet>[0]>[0
         const durable = await open(ctx);
         const settings = await durable.snapshot(FoldConfig, id, ctx) ?? DEFAULT_SETTINGS;
         const idleMinutes = settings.enabled ? settings.cacheIdleMinutes : 0;
-        if (idleMinutes === 0) return { idleMinutes, reading: null };
+        if (!settings.enabled) return { settings, idleMinutes, progress: null, reading: null };
         const activity = await durable.snapshot(CacheActivity, id, ctx);
-        return { idleMinutes, reading: activity?.samples[JSON.stringify([provider, model])] ?? null };
+        const key = JSON.stringify([provider, model]);
+        return { settings, idleMinutes, progress: activity?.progress[key] ?? null, reading: activity?.samples[key] ?? null };
       },
       save: async (settings, ctx) => {
         if (!validSettings(settings)) throw invalid("args", "Invalid fold settings; the cold threshold cannot exceed the warm threshold.");

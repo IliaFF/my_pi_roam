@@ -1,4 +1,5 @@
 import { defineDoc } from "@earendil-works/pi-roam/v1/worker";
+import type { Progress } from "./progress.ts";
 import type { CacheReading } from "./cache.ts";
 import { DEFAULT_SETTINGS, type FoldSettings } from "./settings.ts";
 
@@ -15,7 +16,7 @@ export const FoldState = defineDoc<{ pinned: Record<string, true>; folded: Recor
 
 export const FoldConfig = defineDoc<FoldSettings>({
   kind: "local.contextfold.settings",
-  version: 2,
+  version: 3,
   scope: "conversation",
   history: "latest",
   fork: "current",
@@ -24,12 +25,15 @@ export const FoldConfig = defineDoc<FoldSettings>({
   checkpointWhen: () => true,
 });
 
-export const CacheActivity = defineDoc<{ samples: Record<string, CacheReading> }>({
+export const CacheActivity = defineDoc<{ samples: Record<string, CacheReading>; progress: Record<string, Progress> }>({
   kind: "local.contextfold.cache-activity",
-  version: 1,
+  version: 3,
   scope: "conversation",
   history: "latest",
   fork: "initial",
-  initial: () => ({ samples: {} }),
+  initial: () => ({ samples: {}, progress: {} }),
+  migrate: (value) => ({ samples: (value.samples ?? {}) as Record<string, CacheReading>, progress:
+    Object.fromEntries(Object.entries((value.progress ?? {}) as Record<string, Progress>).map(([key, p]) =>
+      [key, { ...p, awaitingRead: 0, wireWarning: false }])) }),
   checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= 15,
 });

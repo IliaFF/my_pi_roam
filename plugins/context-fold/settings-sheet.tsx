@@ -1,5 +1,6 @@
 import { type Access, SheetFrame, useAction } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useState } from "react";
+import { gauge } from "./progress.ts";
 import { FoldPanel } from "./contract.ts";
 import { DEFAULT_SETTINGS, type FoldSettings, validSettings } from "./settings.ts";
 
@@ -7,15 +8,16 @@ export type PanelRead = Access<typeof FoldPanel, "read">;
 export type PanelConfigure = Access<typeof FoldPanel, "configure">;
 
 type Stats = Awaited<ReturnType<PanelRead["load"]>>;
-type Numeric = "coldPercent" | "warmPercent" | "stepPercent" | "tailTokens" | "cacheIdleMinutes";
+type Numeric = "coldPercent" | "warmPercent" | "stepPercent" | "tailTokens" | "cacheIdleMinutes" | "budgetPercent" | "budgetCap" | "expiryMinutes";
 
 export function SettingsSheet({ read, configure, close }: {
   read: PanelRead; configure: PanelConfigure | undefined; close: () => void;
 }) {
-  const { run: load, pending: loading, error: loadError } = useAction(read);
+  const { overlap: load, pending: loading, error: loadError } = useAction(read);
   const { run: save, pending: saving, error: saveError } = useAction(configure);
   const [stats, setStats] = useState<Stats>();
   const [draft, setDraft] = useState<FoldSettings>();
+  const progress = stats?.progress;
   const [saved, setSaved] = useState(false);
   const ru = /^ru\b/i.test(document.documentElement.lang || navigator.language);
   const tr = (en: string, russian: string) => ru ? russian : en;
@@ -37,6 +39,7 @@ export function SettingsSheet({ read, configure, close }: {
       setDraft(result.value);
       setStats((current) => current === undefined ? undefined : { ...current, settings: result.value });
       setSaved(true);
+      document.dispatchEvent(new Event("contextfold:save"));
     }
   };
   const fields: ReadonlyArray<[Numeric, string, number, number]> = [
@@ -44,6 +47,9 @@ export function SettingsSheet({ read, configure, close }: {
     ["warmPercent", tr("Warm-cache threshold (%)", "Порог при попаданиях в кеш (%)"), 5, 75],
     ["stepPercent", tr("Warm-cache fold step (%)", "Шаг сворачивания при тёплом кеше (%)"), 1, 50],
     ["cacheIdleMinutes", tr("Cache idle warning (minutes; 0 = off)", "Предупреждение о простое кеша (минуты; 0 = выкл.)"), 0, 1440],
+    ["budgetPercent", tr("Budget (% of window)", "Бюджет (% окна)"), 10, 100],
+    ["budgetCap", tr("Token ceiling (0 = off)", "Потолок токенов (0 = выкл.)"), 0, 10000000],
+    ["expiryMinutes", tr("Fold after cache idle (minutes; 0 = off)", "Сворачивать после простоя кеша (минуты; 0 = выкл.)"), 0, 1440],
     ["tailTokens", tr("Recent context to keep (approx. tokens)", "Оставлять свежий контекст (примерно токенов)"), 500, 100000],
   ];
   return <SheetFrame title={tr("Context Fold settings", "Настройки Context Fold")} onClose={close}>
@@ -58,6 +64,13 @@ export function SettingsSheet({ read, configure, close }: {
         <dt>{tr("Estimated tokens masked across the index", "Токенов свёрнуто по индексу (оценка)")}</dt><dd>{stats.maskedTokens.toLocaleString()}</dd>
         <dt>{tr("Pinned open", "Закреплено развёрнутыми")}</dt><dd>{stats.unfolded}</dd>
       </dl>}
+      {progress && stats ? <details>
+        <summary>{tr("Last model request", "Последний запрос к модели")} · {Math.round(progress.tokens * 100 / progress.window)}% · {gauge(progress, stats.settings, ru)}</summary>
+        {progress.wireWarning ? <p>{tr("The provider reported the full previous prompt as cached after a fold. Check the provider integration.", "После сворачивания провайдер сообщил о попадании в кеш всего предыдущего запроса. Проверьте интеграцию.")}</p> : null}
+        <p>{tr("Cache hits", "Попадания в кеш")}: {Math.round(100 * progress.read / Math.max(progress.input, 1))}% · {tr("Total masked estimate", "Всего скрыто за запросы, оценка")}: {progress.maskedTotal.toLocaleString()}</p>
+        <p>{progress.unknownWrites ? tr("Cache writes not reported for all fold requests; net unknown.", "Не для всех сворачиваний известен объём записи кеша. Итог неизвестен.") :
+          tr("Cache writes on fold requests / estimated difference", "Записи в кеш при сворачивании / оценка разницы") + ": " + progress.writeTotal.toLocaleString() + " / " + (progress.maskedTotal - progress.writeTotal).toLocaleString()}</p>
+      </details> : null}
       {draft === undefined ? null : <form onSubmit={(event) => { event.preventDefault(); void commit(); }}>
         <fieldset disabled={configure === undefined || saving} style={{ display: "grid", gap: "0.7rem", border: 0, padding: 0 }}>
           <label><input type="checkbox" checked={draft.enabled} onChange={(event) => edit({ enabled: event.target.checked })} /> {tr("Enable Context Fold", "Включить Context Fold")}</label>
@@ -67,6 +80,11 @@ export function SettingsSheet({ read, configure, close }: {
               <option value="native">{tr("Native Pi Roam summary", "Штатная сводка Pi Roam")}</option>
             </select>
           </label>
+          <label><input type="checkbox" checked={draft.confirmCold} onChange={(e) => edit({ confirmCold: e.target.checked })} /> {tr("Confirm sends after cache inactivity", "Подтверждать отправку после простоя кеша")}</label>
+          <label><input type="checkbox" checked={draft.aggressive} onChange={(e) => edit({ aggressive: e.target.checked })} /> {tr("Aggressive: calculate thresholds from budget", "Агрессивный режим: считать пороги от бюджета")}</label>
+          <label>{tr("Footer", "Индикатор")} <select value={draft.footer} onChange={(e) => edit({ footer: e.target.value as FoldSettings["footer"] })}>
+            <option value="full">{tr("Full", "Полный")}</option><option value="compact">{tr("Compact", "Короткий")}</option><option value="off">{tr("Hidden", "Скрыт")}</option>
+          </select></label>
           {fields.map(([key, title, min, max]) => <label key={key} style={{ display: "grid", gap: "0.3rem" }}>{title}
             <input type="number" required min={min} max={max} step={1} value={Number.isNaN(draft[key]) ? "" : draft[key]}
               onChange={(event) => edit({ [key]: event.target.valueAsNumber })} />

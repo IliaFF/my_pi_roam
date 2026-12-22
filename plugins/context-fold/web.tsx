@@ -2,9 +2,10 @@ import { defineFacet, sessionOf, type SessionId } from "@earendil-works/pi-roam/
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { AgentConversation, ROOT_MAIN, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { type Command, command, type EntryRecord, SheetFrame, useAction, useCommand, useHeld, useLinks, useLocate, useWorkspace } from "@earendil-works/pi-roam/v1/web";
+import { SessionView } from "@earendil-works/pi-roam/v1/transcript";
 import { composerPart, type ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useState } from "react";
-import { stageSeed, takeSeed } from "./handoff-draft.ts";
+import { receiveSeed, stageSeed } from "./handoff-draft.ts";
 import { CacheBadge } from "./cache-badge.tsx";
 import { FoldPanel } from "./contract.ts";
 import { SettingsSheet } from "./settings-sheet.tsx";
@@ -28,8 +29,7 @@ export default defineFacet((_host, self) => {
 function Commands({ where, insert }: ComposerButtonProps) {
   useEffect(() => {
     if (where.session === undefined || where.conversation !== ROOT_MAIN) return;
-    const seed = takeSeed(where.session);
-    if (seed !== undefined) insert(seed);
+    return receiveSeed(where.session, insert);
   }, [where.session, where.conversation, insert]);
   if (where.session === undefined || where.conversation === undefined) return null;
   return <>
@@ -101,16 +101,27 @@ function HandoffSheet({ read, session, conversation, close }: {
     const result = await create.run(async (ctx) => {
       const { workspace } = await make.makeWorkspace({
         kind: SessionWorkspace.name,
-        name: `${ru ? "Продолжение" : "Continue"}: ${goal.trim()}`.slice(0, 120),
-        input: { shared: false },
+        name: `${ru ? "Продолжение" : "Continue"}: ${goal.trim().replace(/\s+/g, " ")}`.slice(0, 120),
+        // A custom default workspace view may not mount a conversation composer.
+        input: { shared: false, opensWith: SessionView },
       }, ctx);
       return sessionOf(workspace);
     });
     if (result.kind === "failed") { setError(result.error); return; }
     if (result.kind !== "done") return;
     stageSeed(result.value, currentSeed);
+    links.open({ kind: "workspace", workspace: result.value }, { kind: "view", view: SessionView });
     close();
-    links.open({ kind: "workspace", workspace: result.value });
+  };
+  const copy = async () => {
+    if (seed === undefined) return;
+    try {
+      await navigator.clipboard.writeText(seed);
+      setCopied(true);
+      setError(undefined);
+    } catch {
+      setError(ru ? "Копирование недоступно. Скачай файл или выдели текст." : "Copy is unavailable. Download the file or select the text.");
+    }
   };
   const download = () => {
     if (seed === undefined) return;
@@ -133,15 +144,15 @@ function HandoffSheet({ read, session, conversation, close }: {
       {error === undefined ? null : <p role="alert">{error}</p>}
       {seed === undefined ? null : <>
         <p>{ru ? "Проверь seed. Можно открыть приватную сессию с черновиком или скачать файл. Старый чат не изменится." : "Review the seed. Open it as a draft in a private session or download it. This conversation stays unchanged."}</p>
-        <textarea aria-label="Seed" readOnly value={seed} rows={9} />
-        <button type="button" disabled={make === undefined || create.pending} onClick={() => void openNew()}>
+        <textarea aria-label="Seed" value={seed} rows={9} disabled={create.pending}
+          onChange={(event) => { setSeed(event.target.value); setCopied(false); }} />
+        <button type="button" disabled={make === undefined || create.pending || !seed.trim()} onClick={() => void openNew()}>
           {create.pending ? (ru ? "Открываю…" : "Opening…") :
             (ru ? "Открыть новую приватную сессию" : "Open new private session")}
         </button>
         {make === undefined ? <small>{ru ? "Нет доступа к созданию сессии здесь. Можно скачать seed." :
           "You cannot create a session here. You can still download the seed."}</small> : null}
-        <button type="button" onClick={() => void navigator.clipboard.writeText(seed).then(() => setCopied(true), () =>
-          setError(ru ? "Копирование недоступно. Скачай файл или выдели текст." : "Copy is unavailable. Download the file or select the text."))}>
+        <button type="button" onClick={() => void copy()}>
           {copied ? (ru ? "Скопировано" : "Copied") : (ru ? "Скопировать" : "Copy")}
         </button>
         <button type="button" onClick={download}>{ru ? "Скачать Markdown" : "Download Markdown"}</button>

@@ -2,6 +2,8 @@ import type { AssistantMessage, EntryId, EntryRecord, Message, ThinkingContent, 
 
 export const RECALL = "recall_folded";
 const MIN_TEXT = 2_000;
+import { isRisk } from "./risk.ts";
+import { limits } from "./progress.ts";
 import { DEFAULT_SETTINGS, type FoldSettings } from "./settings.ts";
 
 export function textOf(message: ToolResultMessage): string | undefined {
@@ -42,12 +44,13 @@ export function contextSize(messages: readonly Message[]): number {
   return messages.reduce((total, message) => total + size(message), 0) / 4;
 }
 
-export function shouldFold(footprint: number, savings: number, window: number, warm: boolean, existing: boolean, settings: Readonly<FoldSettings> = DEFAULT_SETTINGS): boolean {
-  const cap = Math.min(window * 0.75, 200_000);
+export function shouldFold(footprint: number, savings: number, window: number, warm: boolean, existing: boolean, settings: Readonly<FoldSettings> = DEFAULT_SETTINGS, expired = false): boolean {
+  const { budget: cap, threshold, step } = limits(window, warm, settings);
   if (savings <= 0) return false;
   if (footprint >= cap) return true;
-  if (!existing && footprint < window * (warm ? settings.warmPercent : settings.coldPercent) / 100) return false;
-  return !warm || savings >= window * settings.stepPercent / 100;
+  if (expired && (existing || footprint >= threshold || settings.aggressive) && savings >= Math.min(2000, step)) return true;
+  if (!existing && footprint < threshold) return false;
+  return (!warm && (!existing || settings.aggressive)) || savings >= step;
 }
 
 export function candidates(messages: readonly Message[], contextWindow: number, threshold = 0.45, tailTokens = DEFAULT_SETTINGS.tailTokens): Map<string, Target> {
@@ -101,8 +104,15 @@ export function replacement(target: Target, id: EntryId): ToolResultMessage | As
   if (target.kind === "thinking") return { ...target.message, content: target.message.content.filter((part) => !canFoldThinking(part)) };
   const lines = target.text.split("\n");
   const first = lines.find((line) => line.trim().length > 0)?.trim().slice(0, 140);
-  const errors = lines.filter((line) => /\b(error|fail(?:ed|ure)?|warning|denied|fatal|exception)\b/i.test(line))
-    .slice(0, 3).map((line) => line.trim().slice(0, 140));
+  const errors: string[] = [];
+  let length = 0;
+  for (const line of lines) {
+    if (!isRisk(line)) continue;
+    length += line.length + 3;
+    // Fail open rather than hiding a long diagnostic or discarding a later error.
+    if (length > Math.min(4096, target.text.length / 2)) return target.message;
+    errors.push(line);
+  }
   const preview = [...new Set(first === undefined ? errors : [first, ...errors])];
   const text = `[Folded tool output: ${lines.length} lines, ${target.text.length} characters. ` +
     `Read the original in this conversation with ${RECALL}({"entry":${id}}).]` +
