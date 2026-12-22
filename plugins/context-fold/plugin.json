@@ -1,7 +1,7 @@
 {
   "$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
   "name": "local.contextfold",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "title": "Context Fold",
   "description": "Fold old tool output out of model requests without changing the transcript.",
   "requires": ["pi.harness", "pi.sessions", "pi.transcript"]

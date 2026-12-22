@@ -1,4 +1,8 @@
 # Changelog
+## [0.5.0]
+
+- Warn about potentially stale prompt caches and estimate the extra catalog-priced input cost.
+
 ## [0.4.0]
 
 - Fold eligible old unsigned thinking without changing signed or opaque blocks.

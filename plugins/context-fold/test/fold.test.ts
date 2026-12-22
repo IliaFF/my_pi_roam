@@ -121,3 +121,18 @@ test("recoverable spills come from recognized runtime metadata, not arbitrary pa
   assert.equal(spillOf("codemode", { details: { fullOutputPath: "/tmp/pi-codemode-abc/output.txt" } }), "/tmp/pi-codemode-abc/output.txt");
   assert.equal(spillOf("arbitrary", { details: { fullOutputPath: "/tmp/pi-codemode-abc/output.txt" } }), undefined);
 });
+
+test("cache advisory uses last observed cache reads and estimates the incremental catalog price", async () => {
+  const { rebuildEstimate, mayHaveExpired } = await import("../cache.ts");
+  const usage = { input: 10_000, cacheRead: 40_000, cacheWrite: 5_000 };
+  const cost = { input: 2, cacheRead: 0.2, tiers: [{ inputTokensAbove: 50_000, input: 4, cacheRead: 0.4 }] };
+  const estimate = rebuildEstimate(usage, cost);
+  assert.equal(estimate, 144_000);
+  assert.equal(rebuildEstimate(usage, { input: 0, cacheRead: 0 }), null);
+  const reading = { at: 1_000, cachedTokens: usage.cacheRead, addedMicros: estimate };
+  assert.equal(mayHaveExpired(reading, 30, 1_800_999), false);
+  assert.equal(mayHaveExpired(reading, 30, 1_801_000), true);
+  assert.equal(mayHaveExpired(reading, 0, 9_000_000), false);
+  assert.equal(mayHaveExpired({ ...reading, cachedTokens: 0 }, 30, 9_000_000), false);
+  assert.equal(mayHaveExpired(null, 30, 9_000_000), false);
+});

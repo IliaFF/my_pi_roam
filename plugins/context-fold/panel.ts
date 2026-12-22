@@ -4,7 +4,7 @@ import { admitBySessionAccess } from "@earendil-works/pi-roam/v1/worker";
 import { SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { FoldPanel } from "./contract.ts";
 import { DEFAULT_SETTINGS, validSettings } from "./settings.ts";
-import { FoldConfig, FoldState } from "./state.ts";
+import { CacheActivity, FoldConfig, FoldState } from "./state.ts";
 
 export function servePanel(host: Parameters<Parameters<typeof defineFacet>[0]>[0]) {
   host.serve(FoldPanel, ({ conversation }, _principal, _admitted, self) => {
@@ -31,6 +31,14 @@ export function servePanel(host: Parameters<Parameters<typeof defineFacet>[0]>[0
           maskedTokens: Math.max(0, Math.floor(items.reduce((sum, item) => sum + item, 0) / 4)),
           unfolded: Object.keys(state?.pinned ?? {}).length,
         };
+      },
+      cache: async ({ provider, model }, ctx) => {
+        const durable = await open(ctx);
+        const settings = await durable.snapshot(FoldConfig, id, ctx) ?? DEFAULT_SETTINGS;
+        const idleMinutes = settings.enabled ? settings.cacheIdleMinutes : 0;
+        if (idleMinutes === 0) return { idleMinutes, reading: null };
+        const activity = await durable.snapshot(CacheActivity, id, ctx);
+        return { idleMinutes, reading: activity?.samples[JSON.stringify([provider, model])] ?? null };
       },
       save: async (settings, ctx) => {
         if (!validSettings(settings)) throw invalid("args", "Invalid fold settings; the cold threshold cannot exceed the warm threshold.");

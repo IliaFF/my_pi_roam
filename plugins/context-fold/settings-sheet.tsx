@@ -7,7 +7,7 @@ export type PanelRead = Access<typeof FoldPanel, "read">;
 export type PanelConfigure = Access<typeof FoldPanel, "configure">;
 
 type Stats = Awaited<ReturnType<PanelRead["load"]>>;
-type Numeric = "coldPercent" | "warmPercent" | "stepPercent" | "tailTokens";
+type Numeric = "coldPercent" | "warmPercent" | "stepPercent" | "tailTokens" | "cacheIdleMinutes";
 
 export function SettingsSheet({ read, configure, close }: {
   read: PanelRead; configure: PanelConfigure | undefined; close: () => void;
@@ -43,6 +43,7 @@ export function SettingsSheet({ read, configure, close }: {
     ["coldPercent", tr("Cold-cache threshold (%)", "Порог без попаданий в кеш (%)"), 5, 75],
     ["warmPercent", tr("Warm-cache threshold (%)", "Порог при попаданиях в кеш (%)"), 5, 75],
     ["stepPercent", tr("Warm-cache fold step (%)", "Шаг сворачивания при тёплом кеше (%)"), 1, 50],
+    ["cacheIdleMinutes", tr("Cache idle warning (minutes; 0 = off)", "Предупреждение о простое кеша (минуты; 0 = выкл.)"), 0, 1440],
     ["tailTokens", tr("Recent context to keep (approx. tokens)", "Оставлять свежий контекст (примерно токенов)"), 500, 100000],
   ];
   return <SheetFrame title={tr("Context Fold settings", "Настройки Context Fold")} onClose={close}>

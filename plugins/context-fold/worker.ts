@@ -4,7 +4,8 @@ import { defineTool, HarnessPlugins, SessionHarness } from "@earendil-works/pi-r
 import { anchor, candidates, containsFoldableThinking, contextSize, RECALL, replacement, savedCharacters, shouldFold, textOf } from "./fold.ts";
 import { contextFold } from "./plugin.ts";
 import { renderSeed } from "./seed.ts";
-import { FoldConfig, FoldState } from "./state.ts";
+import { CacheActivity, FoldConfig, FoldState } from "./state.ts";
+import { rebuildEstimate } from "./cache.ts";
 import { DEFAULT_SETTINGS } from "./settings.ts";
 import { servePanel } from "./panel.ts";
 import { archiveOutput, OutputArchive } from "./output-archive.ts";
@@ -138,6 +139,31 @@ export default defineFacet((host) => {
           return undefined;
         },
       }), hook(GenerationTask, {
+        afterResponse: async (message, api, ctx) => {
+          if (message.stopReason !== "stop" && message.stopReason !== "toolUse") return;
+          const open = harness.value;
+          if (open === undefined || open.closing) return;
+          try {
+            const { model: selected } = await api.agent(ctx);
+            if (selected === undefined || selected.modelId !== message.model) return;
+            const model = api.models.getModel(selected.provider, selected.modelId);
+            const cachedTokens = message.usage.cacheRead;
+            if (model === undefined || !Number.isSafeInteger(cachedTokens) || cachedTokens < 0) return;
+            const reading = { at: Date.now(), cachedTokens, addedMicros: rebuildEstimate(message.usage, model.cost) };
+            const key = JSON.stringify([selected.provider, selected.modelId]);
+            await open.durable.commit(async (tx) => {
+              const doc = await tx.doc(CacheActivity, api.conversationId);
+              const keys = Object.keys(doc.samples);
+              if (!Object.hasOwn(doc.samples, key) && keys.length >= 16) {
+                keys.sort((a, b) => doc.samples[a]!.at - doc.samples[b]!.at);
+                delete doc.samples[keys[0]!];
+              }
+              if ((doc.samples[key]?.at ?? 0) <= reading.at) doc.samples[key] = reading;
+            }, ctx);
+          } catch {
+            // Advisory telemetry must not affect the model request.
+          }
+        },
         beforeRequest: async ({ messages }, api, ctx) => {
           try {
             const agent = await api.agent(ctx);

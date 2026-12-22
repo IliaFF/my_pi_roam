@@ -18,10 +18,14 @@ For new results, Context Fold archives eligible text that would otherwise be tru
 
 In the session command palette (`Cmd+K` / `Ctrl+K`), choose **Context Fold: settings and status**. The conversation panel displays the durable ledger totals, not billing savings. With Configure permission you can enable/disable folding and select native or extractive compaction, change the cold/warm trigger and warm ladder step, or set the protected tail size. **Save** persists settings for this conversation; **Restore defaults** fills the form without changing anything until saved. The protected tail is also clamped to half the model window. Other conversations are unchanged.
 
+## Cache advisory
+
+The composer warns after 30 minutes of inactivity by default if the last successful response for the selected provider and model reported at least 20,000 cache-read tokens. The timer survives reloads; errors and typing do not refresh it. Change the idle interval in **Context Fold: settings and status**, or enter **0** to disable the warning. No prediction is shown before a qualifying response. When pricing is known, the warning estimates the extra cost if that previously cached input is billed at the model's regular catalog input rate. It compares regular input with cache-read pricing and excludes cache writes, output, subscriptions and negotiated rates. Elapsed time is not proof of expiry, and the warning does not change folding behavior or send anything.
+
 ## Compaction and handoff
 
 Ordinary automatic compaction and `/compact` with no instructions use a deterministic index of the selected prefix, without a summarizing model call, when there is indexable material. `/compact <instructions>` still uses Roam's summarizer. This preserves manual control and keeps historical text out of the index's instruction section. The transcript retains all originals.
 
 In the session's command palette (`Cmd+K` / `Ctrl+K`), choose **Fold handoff: export context seed**. Enter the next session's goal, generate the preview, and copy it or download `fold-handoff.md`. It indexes up to the latest 500 transcript entries and never starts a session or calls a model on its own. Choose **Open new private session** to open a sibling session and put the reviewed seed in its draft without sending, or copy/download if you prefer. This honors Roam’s permission check for creating a private session and does not fall back to a shared session. Entry IDs reference the source conversation.
 
-This is not a byte-compatible port: it uses the Roam transcript instead of CLI session files and does not reopen spill files from someone else’s CLI or rewrite signed reasoning, and does not predict cache expiry. Disable the plugin to stop both folding and extractive compaction; the original history is unchanged.
+This is not a byte-compatible port: it uses the Roam transcript instead of CLI session files and does not reopen spill files from someone else’s CLI or rewrite signed reasoning. Disable the plugin to stop both folding and extractive compaction; the original history is unchanged.

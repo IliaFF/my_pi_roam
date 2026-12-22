@@ -5,6 +5,7 @@ import { type Command, command, type EntryRecord, SheetFrame, useAction, useComm
 import { composerPart, type ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useState } from "react";
 import { stageSeed, takeSeed } from "./handoff-draft.ts";
+import { CacheBadge } from "./cache-badge.tsx";
 import { FoldPanel } from "./contract.ts";
 import { SettingsSheet } from "./settings-sheet.tsx";
 import { contextFold } from "./plugin.ts";
@@ -31,8 +32,11 @@ function Commands({ where, insert }: ComposerButtonProps) {
     if (seed !== undefined) insert(seed);
   }, [where.session, where.conversation, insert]);
   if (where.session === undefined || where.conversation === undefined) return null;
-  return <HandoffInSession key={JSON.stringify([where.session, where.conversation])}
-    session={where.session} conversation={where.conversation} />;
+  return <>
+    <CacheBadge session={where.session} conversation={where.conversation} />
+    <HandoffInSession key={JSON.stringify([where.session, where.conversation])}
+      session={where.session} conversation={where.conversation} />
+  </>;
 }
 
 function HandoffInSession(params: { session: SessionId; conversation: ConversationKey }) {

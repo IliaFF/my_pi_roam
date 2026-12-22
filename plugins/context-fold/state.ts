@@ -1,4 +1,5 @@
 import { defineDoc } from "@earendil-works/pi-roam/v1/worker";
+import type { CacheReading } from "./cache.ts";
 import { DEFAULT_SETTINGS, type FoldSettings } from "./settings.ts";
 
 export const FoldState = defineDoc<{ pinned: Record<string, true>; folded: Record<string, number>; events: number }>({
@@ -14,10 +15,21 @@ export const FoldState = defineDoc<{ pinned: Record<string, true>; folded: Recor
 
 export const FoldConfig = defineDoc<FoldSettings>({
   kind: "local.contextfold.settings",
-  version: 1,
+  version: 2,
   scope: "conversation",
   history: "latest",
   fork: "current",
   initial: () => ({ ...DEFAULT_SETTINGS }),
+  migrate: (value) => ({ ...DEFAULT_SETTINGS, ...value }) as FoldSettings,
   checkpointWhen: () => true,
+});
+
+export const CacheActivity = defineDoc<{ samples: Record<string, CacheReading> }>({
+  kind: "local.contextfold.cache-activity",
+  version: 1,
+  scope: "conversation",
+  history: "latest",
+  fork: "initial",
+  initial: () => ({ samples: {} }),
+  checkpointWhen: (_value, _ops, info) => info.deltasSinceBase >= 15,
 });
