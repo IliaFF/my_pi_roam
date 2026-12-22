@@ -1,4 +1,10 @@
 # Changelog
+## [0.4.0]
+
+- Fold eligible old unsigned thinking without changing signed or opaque blocks.
+- Keep bounded copies of pre-truncation output and recognized shell and code-mode spill files.
+- Open a new private session with the reviewed handoff seed as an unsent draft.
+
 ## [0.3.0]
 
 - Add conversation settings and status to the command palette with permission-checked persistent changes.

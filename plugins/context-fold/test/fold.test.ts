@@ -22,6 +22,8 @@ test("folds only old, original-matched tool output under pressure", () => {
   assert.equal(anchor(targets, entry(result("old", { content: [{ type: "text", text: "edited" }] }))), undefined);
   const match = anchor(targets, entry(old))!;
   const folded = replacement(match.target, match.id);
+  assert.equal(folded.role, "toolResult");
+  if (folded.role !== "toolResult") assert.fail("Expected a tool result");
   assert.equal(folded.toolCallId, old.toolCallId);
   assert.equal(folded.content[0]?.type, "text");
   if (folded.content[0]?.type === "text") {
@@ -95,4 +97,27 @@ test("custom thresholds affect the ladder; inconsistent settings are rejected", 
   assert.equal(validSettings({ ...configured, tailTokens: NaN }), false);
   assert.equal(shouldFold(59_000, 6_000, 100_000, true, false, configured), false);
   assert.equal(shouldFold(60_000, 6_000, 100_000, true, false, configured), true);
+});
+
+test("removes only old unsigned thinking without touching the transcript or tool calls", () => {
+  const signed = { type: "thinking", thinking: "s".repeat(3_000), thinkingSignature: "signed" };
+  const encrypted = { type: "thinking", thinking: "e".repeat(3_000), redacted: true };
+  const unsigned = { type: "thinking", thinking: "u".repeat(3_000) };
+  const tool = { type: "toolCall", name: "read", id: "old", arguments: { path: "test.txt" } };
+  const assistant = { role: "assistant", timestamp: 100, content: [unsigned, signed, encrypted, tool] } as Message;
+  const latest = { ...assistant, timestamp: 101 } as Message;
+  const targets = candidates([assistant, result("old"), latest, result("newest")], 8_000);
+  const match = anchor(targets, entry(assistant))!;
+  assert.deepEqual(replacement(match.target, match.id).content, [signed, encrypted, tool]);
+  assert.equal(anchor(targets, entry(latest)), undefined);
+  assert.deepEqual(assistant.content, [unsigned, signed, encrypted, tool]);
+});
+
+test("recoverable spills come from recognized runtime metadata, not arbitrary paths or stdout", async () => {
+  const { spillOf } = await import("../spill.ts");
+  assert.equal(spillOf("bash", { structuredOutput: { fullOutputPath: "/tmp/tmp-h7R/pi-output-123.log" } }), "/tmp/tmp-h7R/pi-output-123.log");
+  assert.equal(spillOf("bash", { structuredOutput: { fullOutputPath: "/etc/passwd" } }), undefined);
+  assert.equal(spillOf("bash", { structuredOutput: { fullOutputPath: "/tmp/../x/pi-output-123.log" } }), undefined);
+  assert.equal(spillOf("codemode", { details: { fullOutputPath: "/tmp/pi-codemode-abc/output.txt" } }), "/tmp/pi-codemode-abc/output.txt");
+  assert.equal(spillOf("arbitrary", { details: { fullOutputPath: "/tmp/pi-codemode-abc/output.txt" } }), undefined);
 });

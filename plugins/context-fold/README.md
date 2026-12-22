@@ -1,6 +1,6 @@
 # Context Fold
 
-A Pi Roam adaptation of `context-fold`. It changes only the outgoing model view, not conversation history. It replaces stale long text tool results with a literal preview and a transcript entry ID. Live tool-call pairs, the latest round, the recent tail, errored results, images, user messages, assistant replies, and reasoning remain untouched. If indexing fails, the request proceeds unmodified.
+A Pi Roam adaptation of `context-fold`. It changes only the outgoing model view, not conversation history. It replaces stale long text tool results with a literal preview and a transcript entry ID. Live tool-call pairs, the latest round, the recent tail, errored results, images, user messages, assistant replies, and signed or opaque reasoning remain untouched. Only large, old, unsigned thinking blocks are omitted from outgoing requests. If indexing fails, the request proceeds unmodified.
 
 ## Folding and recovery
 
@@ -10,6 +10,10 @@ A Pi Roam adaptation of `context-fold`. It changes only the outgoing model view,
 - `unfold({entry})` permanently exempts that result from this plugin's folding in this conversation. Already-compacted results can be read with `recall_folded` rather than restored into the original position.
 - `context_fold_status` reports indexed results and estimates without calling another model. The number reported is not the size of the active context and not cost savings.
 
+## Recovering truncated output
+
+For new results, Context Fold archives eligible text that would otherwise be truncated at commit. For known shell and Code Mode spill files it reads the tool-reported temporary file, not paths found in stdout or supplied as recall arguments. `recall_folded` prefers archive text when available; `full: false` selects the retained transcript output. Archived copies are conversation-scoped and bounded (at most a 1 MiB prefix per spill, approximately two million UTF-16 code units per conversation; oldest copies are evicted). The tool tells you when it can only serve retained output or a capped prefix. Text discarded without an accessible spill file or before the plugin could capture it cannot be reconstructed. This does not read raw thinking back to the model.
+
 ## Settings and status
 
 In the session command palette (`Cmd+K` / `Ctrl+K`), choose **Context Fold: settings and status**. The conversation panel displays the durable ledger totals, not billing savings. With Configure permission you can enable/disable folding and select native or extractive compaction, change the cold/warm trigger and warm ladder step, or set the protected tail size. **Save** persists settings for this conversation; **Restore defaults** fills the form without changing anything until saved. The protected tail is also clamped to half the model window. Other conversations are unchanged.
@@ -18,6 +22,6 @@ In the session command palette (`Cmd+K` / `Ctrl+K`), choose **Context Fold: sett
 
 Ordinary automatic compaction and `/compact` with no instructions use a deterministic index of the selected prefix, without a summarizing model call, when there is indexable material. `/compact <instructions>` still uses Roam's summarizer. This preserves manual control and keeps historical text out of the index's instruction section. The transcript retains all originals.
 
-In the session's command palette (`Cmd+K` / `Ctrl+K`), choose **Fold handoff: export context seed**. Enter the next session's goal, generate the preview, and copy it or download `fold-handoff.md`. It indexes up to the latest 500 transcript entries and never starts a session or calls a model on its own. Paste the reviewed seed into a new session. Its entry IDs reference the source conversation.
+In the session's command palette (`Cmd+K` / `Ctrl+K`), choose **Fold handoff: export context seed**. Enter the next session's goal, generate the preview, and copy it or download `fold-handoff.md`. It indexes up to the latest 500 transcript entries and never starts a session or calls a model on its own. Choose **Open new private session** to open a sibling session and put the reviewed seed in its draft without sending, or copy/download if you prefer. This honors Roam’s permission check for creating a private session and does not fall back to a shared session. Entry IDs reference the source conversation.
 
-This is not a byte-compatible port: it uses the Roam transcript instead of CLI session files and does not reopen a CLI-captured full-output file, rewrite signed reasoning, predict cache expiry, or auto-open a new session. Disable the plugin to stop both folding and extractive compaction; the original history is unchanged.
+This is not a byte-compatible port: it uses the Roam transcript instead of CLI session files and does not reopen spill files from someone else’s CLI or rewrite signed reasoning, and does not predict cache expiry. Disable the plugin to stop both folding and extractive compaction; the original history is unchanged.

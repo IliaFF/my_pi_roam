@@ -1,9 +1,10 @@
-import { defineFacet, type SessionId } from "@earendil-works/pi-roam/v1";
+import { defineFacet, sessionOf, type SessionId } from "@earendil-works/pi-roam/v1";
 import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
-import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
-import { type Command, command, type EntryRecord, SheetFrame, useAction, useCommand, useHeld } from "@earendil-works/pi-roam/v1/web";
+import { AgentConversation, ROOT_MAIN, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { type Command, command, type EntryRecord, SheetFrame, useAction, useCommand, useHeld, useLinks, useLocate, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { composerPart, type ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { stageSeed, takeSeed } from "./handoff-draft.ts";
 import { FoldPanel } from "./contract.ts";
 import { SettingsSheet } from "./settings-sheet.tsx";
 import { contextFold } from "./plugin.ts";
@@ -20,10 +21,15 @@ const NO_READ = [] as const;
 export default defineFacet((_host, self) => {
   command(self, Handoff);
   command(self, Settings);
-  composerPart(self, { slot: "controls", part: contextFold.id("handoff-controls"), component: Commands });
+  composerPart(self, { slot: "below", part: contextFold.id("handoff-controls"), component: Commands });
 });
 
-function Commands({ where }: ComposerButtonProps) {
+function Commands({ where, insert }: ComposerButtonProps) {
+  useEffect(() => {
+    if (where.session === undefined || where.conversation !== ROOT_MAIN) return;
+    const seed = takeSeed(where.session);
+    if (seed !== undefined) insert(seed);
+  }, [where.session, where.conversation, insert]);
   if (where.session === undefined || where.conversation === undefined) return null;
   return <HandoffInSession key={JSON.stringify([where.session, where.conversation])}
     session={where.session} conversation={where.conversation} />;
@@ -52,6 +58,12 @@ function HandoffSheet({ read, session, conversation, close }: {
   session: SessionId; conversation: ConversationKey; close: () => void;
 }) {
   const action = useAction(read);
+  const from = useLocate({ kind: "workspace", workspace: session });
+  const parent = from.kind === "ready" ? from.path.at(-2)?.workspace : undefined;
+  const parentHold = useWorkspace(parent, NO_READ);
+  const make = parentHold.kind === "ready" ? parentHold.held.can.make : undefined;
+  const create = useAction(make);
+  const links = useLinks();
   const [goal, setGoal] = useState("");
   const [seed, setSeed] = useState<string>();
   const [error, setError] = useState<string>();
@@ -78,6 +90,24 @@ function HandoffSheet({ read, session, conversation, close }: {
       else setSeed(result.value);
     } else if (result.kind === "failed") setError(result.error);
   };
+  const openNew = async () => {
+    if (make === undefined || seed === undefined) return;
+    setError(undefined);
+    const currentSeed = seed;
+    const result = await create.run(async (ctx) => {
+      const { workspace } = await make.makeWorkspace({
+        kind: SessionWorkspace.name,
+        name: `${ru ? "Продолжение" : "Continue"}: ${goal.trim()}`.slice(0, 120),
+        input: { shared: false },
+      }, ctx);
+      return sessionOf(workspace);
+    });
+    if (result.kind === "failed") { setError(result.error); return; }
+    if (result.kind !== "done") return;
+    stageSeed(result.value, currentSeed);
+    close();
+    links.open({ kind: "workspace", workspace: result.value });
+  };
   const download = () => {
     if (seed === undefined) return;
     const url = URL.createObjectURL(new Blob([seed], { type: "text/markdown;charset=utf-8" }));
@@ -91,15 +121,21 @@ function HandoffSheet({ read, session, conversation, close }: {
     <div style={{ display: "grid", gap: "0.6rem", padding: "1rem" }}>
       <label>{ru ? "Цель следующей сессии" : "Goal for the next session"}
         <textarea value={goal} maxLength={2000} rows={2} style={{ display: "block", width: "100%" }}
-          onChange={(event) => { setGoal(event.target.value); setSeed(undefined); setCopied(false); }} disabled={action.pending} />
+          onChange={(event) => { setGoal(event.target.value); setSeed(undefined); setCopied(false); }} disabled={action.pending || create.pending} />
       </label>
-      <button type="button" disabled={action.pending || goal.trim() === ""} onClick={() => void generate()}>
+      <button type="button" disabled={action.pending || create.pending || goal.trim() === ""} onClick={() => void generate()}>
         {action.pending ? (ru ? "Читаю историю…" : "Reading history…") : (ru ? "Собрать seed" : "Build seed")}
       </button>
       {error === undefined ? null : <p role="alert">{error}</p>}
       {seed === undefined ? null : <>
-        <p>{ru ? "Проверь seed, затем вставь в новую сессию. Старый чат не изменится." : "Review the seed, then paste it into a new session. This conversation will stay unchanged."}</p>
+        <p>{ru ? "Проверь seed. Можно открыть приватную сессию с черновиком или скачать файл. Старый чат не изменится." : "Review the seed. Open it as a draft in a private session or download it. This conversation stays unchanged."}</p>
         <textarea aria-label="Seed" readOnly value={seed} rows={9} />
+        <button type="button" disabled={make === undefined || create.pending} onClick={() => void openNew()}>
+          {create.pending ? (ru ? "Открываю…" : "Opening…") :
+            (ru ? "Открыть новую приватную сессию" : "Open new private session")}
+        </button>
+        {make === undefined ? <small>{ru ? "Нет доступа к созданию сессии здесь. Можно скачать seed." :
+          "You cannot create a session here. You can still download the seed."}</small> : null}
         <button type="button" onClick={() => void navigator.clipboard.writeText(seed).then(() => setCopied(true), () =>
           setError(ru ? "Копирование недоступно. Скачай файл или выдели текст." : "Copy is unavailable. Download the file or select the text."))}>
           {copied ? (ru ? "Скопировано" : "Copied") : (ru ? "Скопировать" : "Copy")}
