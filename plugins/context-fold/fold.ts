@@ -23,18 +23,33 @@ function key(message: ToolResultMessage): string {
 
 type Target = { readonly index: number; readonly message: ToolResultMessage; readonly text: string };
 
-export function candidates(messages: readonly Message[], contextWindow: number): Map<string, Target> {
+export function contextSize(messages: readonly Message[]): number {
+  return messages.reduce((total, message) => total + size(message), 0) / 4;
+}
+
+export function shouldFold(footprint: number, savings: number, window: number, warm: boolean, existing: boolean): boolean {
+  const cap = Math.min(window * 0.75, 200_000);
+  if (savings <= 0) return false;
+  if (footprint >= cap) return true;
+  if (!existing && footprint < window * (warm ? 0.45 : 0.25)) return false;
+  return !warm || savings >= window * 0.12;
+}
+
+export function candidates(messages: readonly Message[], contextWindow: number, threshold = 0.45): Map<string, Target> {
   const targets = new Map<string, Target>();
   if (!Number.isFinite(contextWindow) || contextWindow <= 0) return targets;
   const sizes = messages.map(size);
-  if (sizes.reduce((a, b) => a + b, 0) / 4 < contextWindow * 0.45) return targets;
+  if (sizes.reduce((a, b) => a + b, 0) / 4 < contextWindow * threshold) return targets;
   // Protect the latest round, even if a single fresh result exceeds the size of the protected tail.
   const boundary = messages.findLastIndex((message) => message.role === "assistant" || message.role === "user");
+  const latestAssistant = messages.findLast((message) => message.role === "assistant");
+  const latestCalls = new Set(latestAssistant?.content.flatMap((part) => part.type === "toolCall" ? [part.id] : []));
   let tail = 0;
   const ambiguous = new Set<string>();
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index]!;
-    if (tail >= KEEP_RECENT && index < boundary && message.role === "toolResult" && !message.isError && message.toolName !== RECALL) {
+    if (tail >= KEEP_RECENT && index < boundary && message.role === "toolResult" &&
+      !latestCalls.has(message.toolCallId) && !message.isError && message.toolName !== RECALL) {
       const text = textOf(message);
       if (text !== undefined && text.length >= MIN_TEXT) {
         const id = key(message);

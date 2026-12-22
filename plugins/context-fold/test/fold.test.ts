@@ -39,3 +39,49 @@ test("does not fold errors, images, ambiguous IDs, or recent results", () => {
   assert.equal(candidates([error, image, duplicate, duplicate, user, result("fresh")], 8_000).size, 0);
   assert.equal(candidates([user, result("fresh"), result("other-fresh")], 8_000).size, 0);
 });
+
+test("seed uses active replacement text and anchors only unmodified originals", async () => {
+  const { renderSeed } = await import("../seed.ts");
+  const old = result("old");
+  const edited = result("old", { content: [{ type: "text", text: "replacement visible in context" }] });
+  const seed = renderSeed([user, edited], [entry(old)], { goal: "Keep the reproduction small" })!;
+  assert.match(seed, /Keep the reproduction small/);
+  assert.match(seed, /> replacement visible in context/);
+  assert.doesNotMatch(seed, /warning: keep this|· entry 21/);
+  assert.match(renderSeed([old], [entry(old)])!, /· entry 21/);
+});
+
+test("seed preserves a fixed size and clips older excerpts", async () => {
+  const { renderSeed } = await import("../seed.ts");
+  const long = Array.from({ length: 300 }, (_, i) => ({ ...user, content: `${i}: ${"x".repeat(250)}` }));
+  const seed = renderSeed(long, [])!;
+  assert.ok(seed.length <= 14_000);
+  assert.match(seed, /299:/);
+  assert.match(seed, /Older excerpts omitted/);
+});
+
+test("warm ladder batches changes and the hard budget can still trigger immediately", async () => {
+  const { shouldFold } = await import("../fold.ts");
+  assert.equal(shouldFold(44_000, 20_000, 100_000, true, false), false);
+  assert.equal(shouldFold(46_000, 11_000, 100_000, true, false), false);
+  assert.equal(shouldFold(46_000, 12_000, 100_000, true, false), true);
+  assert.equal(shouldFold(76_000, 1_000, 100_000, true, true), true);
+  assert.equal(shouldFold(26_000, 1_000, 100_000, false, false), true);
+  assert.equal(shouldFold(80_000, 0, 100_000, true, true), false);
+});
+
+test("steering after a tool round does not make its fresh results eligible", () => {
+  const assistant = { role: "assistant", content: [{ type: "toolCall", id: "fresh", name: "read", arguments: {} }] } as Message;
+  const fresh = result("fresh");
+  const targets = candidates([assistant, fresh, result("fresh-other"), user, result("newest")], 8_000);
+  assert.equal(anchor(targets, entry(fresh)), undefined);
+});
+
+test("an earlier compaction summary is archival, not quoted into the new index", async () => {
+  const { renderSeed } = await import("../seed.ts");
+  const old = { ...user, content: "previous synthetic summary" };
+  const archived = { ...entry(old), kind: "pi.compaction" };
+  const seed = renderSeed([old, user], [archived])!;
+  assert.match(seed, /Keep the user's words/);
+  assert.doesNotMatch(seed, /previous synthetic summary/);
+});
