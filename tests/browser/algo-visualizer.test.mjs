@@ -97,7 +97,30 @@ test("Algo Visualizer: graph, source, reverse, pseudocode and a question", async
     if (process.env.ALGO_EXAMPLES) {
       const snapshot = pack(process.env.ALGO_EXAMPLES + "/geometry");
       await page.evaluate((s) => window.load(s), snapshot);
+      await page.setViewportSize({ width: 1150, height: 910 });
+      await page.emulateMedia({ colorScheme: "dark" });
       await click("Вписать");
+      const area = page.locator(".graph");
+      await area.evaluate((el) => el.scrollTo(0, 0));
+      await page.locator(".card").first().waitFor();
+      const visible = () =>
+        area.evaluate((el) => {
+          const box = el.getBoundingClientRect();
+          return [...el.querySelectorAll(".card")].some((card) => {
+            const r = card.getBoundingClientRect();
+            return (
+              r.left < box.right &&
+              r.right > box.left &&
+              r.top < box.bottom &&
+              r.bottom > box.top
+            );
+          });
+        });
+      assert.ok(await visible());
+      if (process.env.ALGO_SCREENSHOT)
+        await page.screenshot({
+          path: process.env.ALGO_SCREENSHOT + ".overview.png",
+        });
       assert.equal(
         await page.locator(".card").count(),
         snapshot.data.overview.nodes.length,
@@ -116,6 +139,34 @@ test("Algo Visualizer: graph, source, reverse, pseudocode and a question", async
       assert.equal(await layout(), "grid");
       if (process.env.ALGO_SCREENSHOT)
         await page.screenshot({ path: process.env.ALGO_SCREENSHOT });
+      await page.setViewportSize({ width: 1150, height: 910 });
+      await click("Псевдокод");
+      await page
+        .locator(".step")
+        .filter({ hasText: "Первый вес" })
+        .first()
+        .click();
+      assert.match(
+        (await page.locator(".av-bound").allTextContents()).join(""),
+        /weight_first/,
+      );
+      assert.equal(
+        await page
+          .locator(".work")
+          .evaluate((el) => getComputedStyle(el).flexDirection),
+        "row-reverse",
+      );
+      if (process.env.ALGO_SCREENSHOT)
+        await page.screenshot({
+          path: process.env.ALGO_SCREENSHOT + ".compare.png",
+        });
+      await page.locator('.av-gutter [data-line="35"]').click();
+      await page
+        .locator(".step.selected")
+        .filter({ hasText: "Рёбра" })
+        .waitFor();
+      await click("Граф");
+      assert.ok(await visible());
     }
     await page.evaluate(() => window.dispose());
     assert.deepEqual(await page.evaluate(() => window.violations), []);

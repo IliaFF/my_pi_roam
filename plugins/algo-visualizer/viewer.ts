@@ -171,7 +171,14 @@ export function mount(root: HTMLElement, snapshot: any, ask: (message:string)=>v
   const back = button('←',()=> { if(history.length) {route=history.pop()!; closeSearch(); render()} },'', 'Назад')
   const home = button('Обзор',()=>go('overview'))
   const paths = button('Файлы',()=>go('files'))
-  const program = button('Псевдокод',()=>go('program'))
+  const authored = Array.isArray(data.pseudocode) ? data.pseudocode.length > 0 : !!data.pseudocode?.trim()
+  const program = button('Псевдокод',()=>{
+    toggleCode(true)
+    if(route.kind==='program') return
+    const item = route.kind==='section' ? route.item : sections.find(s=>s.file===file && s.layout==='graph') || sections.find(s=>s.layout==='graph') || sections[0]
+    const id = route.kind==='section' ? route.selected : undefined
+    go('program',authored ? undefined : item,authored ? undefined : id)
+  })
   const codeToggle = button('Код',()=>toggleCode(app.classList.contains('no-code')))
   const chat = button('Спросить Pi',()=> {
     const node = model?.nodes.find((n:any) => n.id === route.selected)
@@ -180,7 +187,7 @@ export function mount(root: HTMLElement, snapshot: any, ask: (message:string)=>v
   },'accent')
   search.type='search'; search.placeholder='Найти раздел, блок, файл…'; search.setAttribute('aria-label','Поиск по анализу')
   top.append(back,home,paths)
-  if (Array.isArray(data.pseudocode) || data.pseudocode?.trim()) top.append(program)
+  if (authored || sections.length) top.append(program)
   top.append(search,codeToggle,chat)
   function closeSearch() { results.replaceChildren(); search.value='' }
   function find() {
@@ -203,13 +210,25 @@ export function mount(root: HTMLElement, snapshot: any, ask: (message:string)=>v
   app.onkeydown=e=>{if(e.key==='Escape'){closeSearch(); detail.replaceChildren()}}
   picker.setAttribute('aria-label','Исходный файл')
   for (const e of allFiles) picker.append(new Option((freshness[e.path]==='same'?'':'⚠ ')+e.path,e.path))
-  picker.onchange=()=>{show(picker.value); mark(undefined)}
+  picker.onchange=()=>{
+    const path=picker.value
+    if(route.kind==='program' && !authored){
+      const target=sections.find(s=>s.file===path)
+      if(target){go('program',target);return}
+    }
+    show(path); mark(undefined)
+    if(route.kind==='program'){
+      const first=model?.nodes.find((n:any)=>n.file===path)
+      if(first) mark(first,true)
+    }
+  }
   filebar.append(picker,button('×',()=>toggleCode(false),'','Скрыть код'))
   splitter.onpointerdown=e=>{splitter.setPointerCapture(e.pointerId)}
   splitter.onpointermove=e=>{
     if (!splitter.hasPointerCapture(e.pointerId)) return
     const r=work.getBoundingClientRect()
-    const ratio = getComputedStyle(work).flexDirection==='row' ? (e.clientX-r.left)/r.width : (e.clientY-r.top)/r.height
+    const direction=getComputedStyle(work).flexDirection
+    const ratio = direction==='row-reverse' ? (r.right-e.clientX)/r.width : direction==='row' ? (e.clientX-r.left)/r.width : (e.clientY-r.top)/r.height
     main.style.flexBasis=Math.max(22,Math.min(80,ratio*100))+'%'
   }
   function properties(parent:HTMLElement,node?:any) {
@@ -305,30 +324,33 @@ export function mount(root: HTMLElement, snapshot: any, ask: (message:string)=>v
     for(const n of [...model.nodes].sort(byPosition)) grid.append(card(n))
     const layout=draw(grid,model,cards,n=>select(n,true))
     const value=button('',()=>zoom!(1),'','Сбросить масштаб')
-    let width=0,height=0
+    let width=0,height=0, left=0, top=0, fitting=false
     const size=()=>{
       width=view.clientWidth; height=view.clientHeight
-      grid.style.transform=`scale(${route.zoom})`;grid.style.left=width+'px';grid.style.top=height+'px'
-      world.style.width=2*width+grid.offsetWidth*route.zoom+'px'
-      world.style.height=2*height+grid.offsetHeight*route.zoom+'px'
+      if(!width || !height) return
+      if(fitting && grid.offsetWidth && grid.offsetHeight) route.zoom=Math.min(2,width/grid.offsetWidth,height/grid.offsetHeight)
+      const w=grid.offsetWidth*route.zoom,h=grid.offsetHeight*route.zoom
+      left=Math.max(0,(width-w)/2);top=Math.max(0,(height-h)/2)
+      grid.style.transform='scale('+route.zoom+')';grid.style.left=left+'px';grid.style.top=top+'px'
+      world.style.width=Math.max(width,Math.ceil(w))+'px'
+      world.style.height=Math.max(height,Math.ceil(h))+'px'
       value.textContent=Math.round(100*route.zoom)+'%'
     }
     zoom=(z,x=width/2,y=height/2)=>{
+      fitting=false
       const old=route.zoom
-      route.zoom=Math.min(2,Math.max(.25,z))
+      route.zoom=Math.min(2,Math.max(Math.min(old,.25),z))
       const ratio=route.zoom/old
-      const left=(view.scrollLeft+x-width)*ratio+width-x,top=(view.scrollTop+y-height)*ratio+height-y
-      size();view.scrollTo(left,top)
+      const dx=(view.scrollLeft+x-left)*ratio-x,dy=(view.scrollTop+y-top)*ratio-y
+      size();view.scrollTo(dx+left,dy+top)
     }
     function center() {
-      const c=cards.get(route.selected || model.entry) || cards.values().next().value!
-      const wide=(grid.offsetWidth*route.zoom>width)
-      view.scrollTo(width/2+(wide ? c.offsetLeft+c.offsetWidth/2 : grid.offsetWidth/2)*route.zoom,
-        height+(c.offsetTop-20)*route.zoom)
+      const c=cards.get(route.selected || model.entry) || cards.values().next().value
+      if(!c)return
+      view.scrollTo(left+(c.offsetLeft+c.offsetWidth/2)*route.zoom-width/2,top+(c.offsetTop-20)*route.zoom)
     }
     const fit=()=>{
-      zoom!(Math.min(width/grid.offsetWidth,height/grid.offsetHeight))
-      view.scrollTo(width/2+grid.offsetWidth*route.zoom/2,height/2+grid.offsetHeight*route.zoom/2)
+      fitting=true;size();view.scrollTo(0,0)
     }
     tools.append(button('−',()=>zoom!(route.zoom-.1),'','Уменьшить'),value,button('+',()=>zoom!(route.zoom+.1),'','Увеличить'),button('Вписать',fit),button('◎',center,'','Вернуться к текущему узлу'))
     const lock=button('Фиксировать детали',()=>{locked=!locked;lock.setAttribute('aria-pressed',String(locked))},'','Открывать разделы со свёрнутыми блоками')
@@ -350,11 +372,13 @@ export function mount(root: HTMLElement, snapshot: any, ask: (message:string)=>v
     }
     view.onmousedown=e=>{if(e.button===1)e.preventDefault()}
     view.onlostpointercapture=stopDrag
+    fitting=route.kind==='overview' && !route.selected && grid.offsetHeight<Math.max(1,view.clientHeight)*3
     layout();size();center()
     observer=new ResizeObserver(()=>{
-      const x=width,y=height
+      if(!grid.isConnected)return
+      const wasHidden=!width || !height
       layout();size()
-      if(!x || !y)center();else view.scrollBy((width-x)/2,height-y)
+      if(wasHidden && width && height)center()
     })
     observer.observe(view);observer.observe(grid)
   }
@@ -366,8 +390,11 @@ export function mount(root: HTMLElement, snapshot: any, ask: (message:string)=>v
     for(const [item,kind] of [[home,'overview'],[paths,'files'],[program,'program']] as const) item.setAttribute('aria-pressed',String(route.kind===kind))
     view=el('div','viewport');detail=el('div','detail');tools=el('div','tools')
     const {item,kind}=route
+    work.classList.toggle('compare',kind==='program')
+    if(kind==='program')toggleCode(true)
+    for(const option of picker.options) option.disabled=kind==='program' && !authored && !sections.some(s=>s.file===option.value)
     const title=el('details','intro')
-    const label=kind==='overview'?'Обзор · '+data.title:kind==='program'?'Псевдокод программы':kind==='files'?item?.path||'Описанные файлы и каталоги':(item.scope==='fragment'?'Фрагмент · ':'')+item.title
+    const label=kind==='overview'?'Обзор · '+data.title:kind==='program'?(item?'Псевдокод · '+item.title:'Псевдокод программы'):kind==='files'?item?.path||'Описанные файлы и каталоги':(item.scope==='fragment'?'Фрагмент · ':'')+item.title
     title.append(el('summary','',label),el('p','',item?.summary || data.summary))
     main.replaceChildren(title,tools,detail,view)
     if(kind==='files') {
@@ -390,9 +417,42 @@ export function mount(root: HTMLElement, snapshot: any, ask: (message:string)=>v
     }
     if(kind==='program') {
       view.classList.add('list')
+      if(item){
+        // Numbered basic blocks retain branch destinations, including back edges.
+        const choose=el('select');choose.setAttribute('aria-label','Раздел псевдокода')
+        for(const s of sections) choose.append(new Option(s.title+' · '+s.file.split('/').pop(),s.id))
+        choose.value=item.id;choose.onchange=()=>go('program',section(choose.value))
+        tools.append(choose,button(item.layout==='graph'?'Граф':'Операции',()=>go('section',item,route.selected)))
+        const graph=item.layout==='graph'
+        view.append(el('p','note',graph?'По графу раздела · номера обозначают шаги, стрелки — переходы.':'Независимые операции · порядок не задан.'))
+        const nodes=graph?[...item.nodes].sort(byPosition):item.nodes
+        model={nodes}
+        const numbers=new Map(nodes.map((n:any,i:number)=>[n.id,i+1]))
+        for(const n of nodes){
+          const block=button('',()=>select(n),'pseudo step')
+          const num=numbers.get(n.id)
+          const head=el('span','step-label',(graph?num+' · ':'')+n.title+(n.id===item.entry?' · Вход':''))
+          block.append(head)
+          const prefix=n.kind==='condition'?'Проверка: ':n.kind==='exit'?'Выход: ':''
+          pseudo(block,n.pseudocode || prefix+n.summary)
+          cards.set(n.id,block);view.append(block)
+          if(n.bindingError)view.append(el('small','warning',n.bindingError))
+          const links=el('div','jumps')
+          for(const edge of item.edges||[]) if(edge.from===n.id){
+            const dest=nodes.find((other:any)=>other.id===edge.to)
+            links.append(button((edge.label||'')+' → '+numbers.get(edge.to),()=>select(dest,true),'',dest.title))
+          }
+          if(links.childElementCount)view.append(links)
+        }
+        show(item.file,item.binding)
+        const initial=nodes.find((n:any)=>n.id===route.selected) || nodes.find((n:any)=>n.id===item.entry) || nodes[0]
+        if(initial)select(initial,true)
+        return
+      }
       for(const term of data.pseudocodeGlossary || [])view.append(el('strong','',term.term),el('p','',term.definition))
       if(typeof data.pseudocode==='string') {const pre=el('pre','pseudo');pseudo(pre,data.pseudocode);view.append(pre);return}
       model={nodes:data.pseudocode}
+      if(data.pseudocode[0])show(data.pseudocode[0].file,data.pseudocode[0].binding)
       let previous=''
       for(const n of model.nodes){
         if(previous!==n.file)view.append(el('h4','',n.file))

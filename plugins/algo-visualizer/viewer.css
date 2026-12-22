@@ -91,3 +91,14 @@
   .intro,.detail{padding:7px 10px}.intro summary {font-size:14px}
 }
 @container (max-width:520px){.bar input{order:1;min-width:100%}.results{top:78px}}
+.work.compare {flex-direction:row-reverse}
+.compare .visual {flex-basis:50%}
+.compare .split {cursor:col-resize;border-block:none;border-inline:2px solid var(--canvas)}
+.compare .tools select {min-width:0;flex:1}
+.compare .note {font-size:12px;color:var(--muted)}
+.algo .pseudo.step {white-space:pre-wrap;overflow-wrap:anywhere;min-width:0;padding:7px 10px;margin-top:6px;border-left:3px solid transparent}
+.algo .pseudo.selected {color:var(--ink);background:var(--soft);box-shadow:inset 3px 0 var(--link)}
+.step-label {display:block;color:var(--link);font:600 13px/1.6 system-ui;margin-bottom:3px}
+.jumps {display:flex;gap:6px;padding:3px 10px;flex-wrap:wrap}
+.jumps button {font-size:12px;color:var(--link);padding:3px 7px}
+@container (max-width:540px){.work.compare{flex-direction:column}.compare .split{cursor:row-resize}}
