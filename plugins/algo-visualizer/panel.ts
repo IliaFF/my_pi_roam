@@ -75,3 +75,21 @@ export function trackPanel(root: HTMLElement) {
     controller.abort();
   };
 }
+
+export const frameStyle = {
+  height: "100%",
+  width: "100%",
+  display: "flex",
+  flexDirection: "column",
+  minHeight: 0,
+  minWidth: 0,
+  overflow: "hidden",
+  position: "relative",
+} as const;
+export const hostStyle = {
+  // Nonzero basis when Roam mounts the view in an auto-height tab.
+  flex: "1 1 100dvh",
+  minHeight: 0,
+  minWidth: 0,
+  overflow: "hidden",
+} as const;

@@ -21,8 +21,11 @@ test("Algo Visualizer: graph, source, reverse, pseudocode and a question", async
     stdin: {
       resolveDir: dir,
       contents: `
-  import {mount} from './viewer.ts';import {panelRoot} from './panel.ts';
-  const root=panelRoot(document.querySelector('main'));
+  import {mount} from './viewer.ts';import {panelRoot,frameStyle,hostStyle} from './panel.ts';
+  const frame=document.createElement('div'), host=document.createElement('div');
+  Object.assign(frame.style,frameStyle);Object.assign(host.style,hostStyle);
+  frame.append(host);document.querySelector('main').append(frame);
+  const root=panelRoot(host);
   window.load=s=>{window.dispose?.();window.dispose=mount(root,s,t=>window.question=t)};`,
     },
     bundle: true,
@@ -41,7 +44,7 @@ test("Algo Visualizer: graph, source, reverse, pseudocode and a question", async
     page.on("pageerror", (e) => errors.push(e.message));
     page.setDefaultTimeout(3500);
     await page.setContent(
-      `<meta http-equiv="Content-Security-Policy" content="style-src 'self'"><main></main>`,
+      `<!doctype html><meta http-equiv="Content-Security-Policy" content="style-src 'self'"><main></main>`,
     );
     await page.evaluate(() => {
       document.querySelector("main").style.height = "760px";
@@ -178,7 +181,13 @@ test("Algo Visualizer: graph, source, reverse, pseudocode and a question", async
           ),
           line,
         );
-        const caret = await page.locator(".av-caret").boundingBox();
+        const caret = await input.evaluate((el) =>
+          el
+            .getRootNode()
+            .querySelector(".av-caret")
+            ?.getBoundingClientRect()
+            .toJSON(),
+        );
         const box = await input.boundingBox();
         assert.ok(
           caret &&
@@ -217,24 +226,38 @@ test("Algo Visualizer: graph, source, reverse, pseudocode and a question", async
             ),
           ),
       );
+    const dock = page.locator("main");
+    await dock.evaluate((el) =>
+      Object.assign(el.style, {
+        height: "auto",
+        marginTop: "60px",
+        display: "none",
+      }),
+    );
+    await settle();
+    await dock.evaluate((el) => (el.style.display = "block"));
+    await settle();
+    const restored = await page.locator(".algo").boundingBox();
+    assert.ok(
+      restored && restored.height > 350,
+      "auto-height dock after reopening: " + JSON.stringify(restored),
+    );
     for (const [width, height, zoom] of [
       [1080, 620, 1.25],
       [760, 530, 1],
       [1440, 940, 0.8],
     ]) {
       await page.setViewportSize({ width, height });
-      await page
-        .locator("main")
-        .evaluate(
-          (host, z) =>
-            Object.assign(host.style, {
-              width: "2400px",
-              height: "1600px",
-              zoom: String(z),
-              marginTop: "65px",
-            }),
-          zoom,
-        );
+      await page.locator("main").evaluate(
+        (host, z) =>
+          Object.assign(host.style, {
+            width: "2400px",
+            height: "1600px",
+            zoom: String(z),
+            marginTop: "65px",
+          }),
+        zoom,
+      );
       await settle();
       const panel = await page.locator(".algo").boundingBox();
       assert.ok(panel.width > width - 36 && panel.height > height - 150);

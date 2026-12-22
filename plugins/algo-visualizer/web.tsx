@@ -9,7 +9,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { MapKind, View, messages } from "./contract.ts";
 import { mount } from "./viewer.ts";
-import { panelRoot } from "./panel.ts";
+import { panelRoot, frameStyle, hostStyle } from "./panel.ts";
 
 export default defineFacet((_host, self) => {
   thingPage(self, MapKind, {
@@ -51,30 +51,8 @@ function Explorer({ held }: ThingViewProps<typeof MapKind, ["snapshot"]>) {
     };
   }, [snapshot]);
   return (
-    <div
-      style={{
-        height: "100%",
-        width: "100%",
-        display: "flex",
-        flexDirection: "column",
-        minHeight: 0,
-        minWidth: 0,
-        maxHeight: "100dvh",
-        maxWidth: "100dvw",
-        overflow: "hidden",
-        position: "relative",
-      }}
-    >
-      <div
-        ref={host}
-        style={{
-          flex: 1,
-          minHeight: 0,
-          minWidth: 0,
-          overflow: "hidden",
-          contain: "size",
-        }}
-      />
+    <div style={frameStyle}>
+      <div ref={host} style={hostStyle} />
       {draft !== undefined && (
         <form
           style={{ padding: 12, borderTop: "1px solid #8886" }}
