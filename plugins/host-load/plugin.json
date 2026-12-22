@@ -1,0 +1,7 @@
+{
+  "name": "local.hostload",
+  "title": "Host Load",
+  "version": "0.1.0",
+  "description": "Live CPU, memory, disk and GPU metrics for machines accessible in a session.",
+  "requires": ["pi.environments", "pi.transcript"]
+}
