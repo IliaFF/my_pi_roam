@@ -1,11 +1,11 @@
 import { contribute, defineFacet, bool, int, obj, opt, str } from "@earendil-works/pi-roam/v1";
-import { CompactionTask, defineExtension, type EntryId, GenerationTask, hook, type Message, ToolTask } from "@earendil-works/pi-roam/v1/worker";
-import { defineTool, HarnessPlugins, SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness";
+import { LiveDoc, CompactionTask, defineExtension, type EntryId, GenerationTask, hook, type Message, ToolTask } from "@earendil-works/pi-roam/v1/worker";
+import { defineTool, HarnessPlugins, HarnessSettings, SessionHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { anchor, candidates, containsFoldableThinking, contextSize, RECALL, replacement, savedCharacters, shouldFold, textOf } from "./fold.ts";
 import { contextFold } from "./plugin.ts";
 import { renderSeed } from "./seed.ts";
 import { CacheActivity, FoldConfig, FoldState } from "./state.ts";
-import { type Turn, limits, observe, gauge } from "./progress.ts";
+import { type Turn, budgetAction, limits, observe, gauge } from "./progress.ts";
 import { rebuildEstimate } from "./cache.ts";
 import { DEFAULT_SETTINGS } from "./settings.ts";
 import { servePanel } from "./panel.ts";
@@ -143,6 +143,7 @@ export default defineFacet((host) => {
   servePanel(host);
   contribute(host, contextFold.id("worker"), (self) => {
     const harness = self.registry(SessionHarness);
+    const runSettings = self.registry(HarnessSettings);
     const turns = new Map<number, Turn & { key: string }>();
     const seen = new Set<string>();
     self.contribute(HarnessPlugins, [defineExtension({
@@ -170,7 +171,7 @@ export default defineFacet((host) => {
             const reading = { at: Date.now(), cachedTokens, addedMicros: rebuildEstimate(message.usage, model.cost) };
             const sampleKey = JSON.stringify([api.conversationId, key]);
             const seenSinceLoad = seen.has(sampleKey);
-            await open.durable.commit(async (tx) => {
+            const shouldCompact = await open.durable.commit(async (tx) => {
               const doc = await tx.doc(CacheActivity, api.conversationId);
               const keys = Object.keys(doc.samples);
               if (!Object.hasOwn(doc.samples, key) && keys.length >= 16) {
@@ -180,13 +181,45 @@ export default defineFacet((host) => {
               }
               if ((doc.samples[key]?.at ?? 0) <= reading.at) {
                 doc.samples[key] = reading;
-                doc.progress[key] = observe(doc.progress[key], metrics, message.usage, api.taskId, reading.at, message.stopReason === "stop", seenSinceLoad);
+                if (doc.progress[key]?.lastTask === api.taskId) return false;
+                const progress = observe(doc.progress[key], metrics, message.usage, api.taskId, reading.at, message.stopReason === "stop", seenSinceLoad);
+                doc.progress[key] = progress;
+                const config = await tx.doc(FoldConfig, api.conversationId);
+                const action = budgetAction(progress, config, false);
+                if (action === "rearm") delete doc.progress[key]!.compactAt;
+                return action === "compact";
               }
             }, ctx);
             if (seen.size >= 256) seen.delete(seen.values().next().value!);
             seen.add(sampleKey);
+            if (!shouldCompact || open.closing) return;
+            const conversation = await open.durable.conversation(api.conversationId, ctx);
+            const agent = await conversation?.agent(ctx);
+            const selected = agent?.model;
+            if (!conversation || !selected || key !== JSON.stringify([selected.provider, selected.modelId])) return;
+            const policy = agent.compaction;
+            const global = runSettings.value.compaction;
+            const modelKey = `${selected.provider}/${selected.modelId}`;
+            const override = policy?.modelOverrides?.[modelKey];
+            const globalOverride = global?.modelOverrides?.[modelKey];
+            // Mirror Roam priority: conversation opt-out also beats global model overrides.
+            const enabled = override?.enabled ?? (policy?.enabled === false ? false : globalOverride?.enabled ?? policy?.enabled ?? global?.enabled ?? true);
+            const background = override?.backgroundTokens ?? globalOverride?.backgroundTokens ?? policy?.backgroundTokens ?? global?.backgroundTokens;
+            if (!enabled || background === 0) return;
+            const claimed = await open.durable.commit(async (tx) => {
+              const activity = await tx.doc(CacheActivity, api.conversationId);
+              const progress = activity.progress[key];
+              if (!progress || progress.lastTask !== api.taskId) return false;
+              const config = await tx.doc(FoldConfig, api.conversationId);
+              const live = await tx.doc(LiveDoc, api.conversationId);
+              if (budgetAction(progress, config, Boolean(live?.compactions?.length)) !== "compact") return false;
+              progress.compactAt = progress.tokens;
+              return true;
+            }, ctx);
+            // Wait only for admission, never for a summary while this generation is still running.
+            if (claimed) await conversation.compact(undefined, ctx);
           } catch {
-            // Advisory telemetry must not affect the model request.
+            // Telemetry or a rejected compaction must not fail the original generation.
           }
         },
         beforeRequest: async ({ messages }, api, ctx) => {
@@ -278,6 +311,7 @@ export default defineFacet((host) => {
             return copy.some((message, index) => message !== messages[index]) ? { messages: copy } : undefined;
           } catch {
             ctx.abortSignal?.throwIfAborted();
+            turns.delete(api.taskId);
             // Fail open: a missing index or an unavailable ledger must not break model requests.
             return undefined;
           }

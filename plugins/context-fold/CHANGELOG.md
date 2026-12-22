@@ -1,4 +1,7 @@
 # Changelog
+## [0.7.0]
+- Request Roam compaction when folding cannot meet the budget. Suppress duplicate attempts across turns and reloads.
+
 ## [0.6.0]
 - Guard the portaled Send menu and recover pending handoff drafts on same-tab reload.
 

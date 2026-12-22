@@ -1,4 +1,4 @@
-import { bool, int, method, nul, obj, oneOf, Session, SessionId, str, union } from "@earendil-works/pi-roam/v1";
+import { bool, int, method, nul, obj, oneOf, opt, Session, SessionId, str, union } from "@earendil-works/pi-roam/v1";
 import { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { contextFold } from "./plugin.ts";
 
@@ -18,10 +18,10 @@ export const SettingsValue = obj({
 const N = int({ min: 0 });
 const ProgressValue = union([obj({
   window: N, masked: N, pending: N, folded: bool(), events: N, tokens: N, input: N, read: N, warm: bool(),
-  awaitingRead: N, wireWarning: bool(), coldAt: N, coldTokens: N, streak: bool(), maskedTotal: N, writeTotal: N, unknownWrites: bool(), lastTask: N,
+  awaitingRead: N, wireWarning: bool(), coldAt: N, coldTokens: N, streak: bool(), maskedTotal: N, writeTotal: N, unknownWrites: bool(), lastTask: N, compactAt: opt(N),
 }), nul()]);
 export const FoldPanel = contextFold.remote("panel", {
-  version: 5,
+  version: 6,
   params: { session: SessionId, conversation: ConversationKey },
   hostAddress: ({ session }) => Session({ session }),
   admission: obj({}),

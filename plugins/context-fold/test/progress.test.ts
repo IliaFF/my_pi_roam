@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { observe, limits, gauge } from "../progress.ts";
+import { observe, limits, gauge, budgetAction } from "../progress.ts";
 import { DEFAULT_SETTINGS } from "../settings.ts";
 import { shouldFold } from "../fold.ts";
 
@@ -54,4 +54,16 @@ test("wire advisory waits for usage and flags a full pre-fold cache hit only aft
   const full = { ...usage, cacheRead: first.input };
   assert.equal(observe(empty, turn, full, 3, 300, true, true).wireWarning, true);
   assert.equal(observe(first, turn, full, 2, 200, true, true).wireWarning, false);
+});
+
+test("budget compaction waits for folding, suppresses repeats and rearms", () => {
+  const p = observe(undefined, { ...turn, pending: 0 }, { ...usage, input: 74900 }, 1, 100, false, false);
+  assert.equal(budgetAction(p, DEFAULT_SETTINGS, false), "compact");
+  assert.equal(budgetAction({ ...p, pending: 1 }, DEFAULT_SETTINGS, false), "skip");
+  assert.equal(budgetAction(p, DEFAULT_SETTINGS, true), "skip");
+  assert.equal(budgetAction(p, { ...DEFAULT_SETTINGS, enabled: false }, false), "skip");
+  const next = observe({ ...p, compactAt: p.tokens }, { ...turn, pending: 0 }, { ...usage, input: 80000 }, 2, 200, true, true);
+  assert.equal(budgetAction(next, DEFAULT_SETTINGS, false), "skip");
+  assert.equal(budgetAction({ ...next, tokens: 82500 }, DEFAULT_SETTINGS, false), "compact");
+  assert.equal(budgetAction({ ...next, tokens: 74000 }, DEFAULT_SETTINGS, false), "rearm");
 });

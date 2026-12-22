@@ -5,6 +5,7 @@ export type Turn = {
   window: number; masked: number; pending: number; folded: boolean; events: number;
 };
 export type Progress = Turn & {
+  compactAt?: number;
   tokens: number; input: number; read: number; warm: boolean; coldAt: number; coldTokens: number;
   awaitingRead: number; wireWarning: boolean;
   streak: boolean; maskedTotal: number; writeTotal: number; unknownWrites: boolean; lastTask: number;
@@ -27,7 +28,7 @@ export function observe(previous: Progress | undefined, turn: Turn, usage: {
   const streak = usage.cacheRead === 0 && (cold || previous?.streak === true);
   const before = turn.folded ? previous?.input ?? 0 : previous?.awaitingRead ?? 0;
   const wireWarning = previous?.wireWarning === true || (before > 0 && usage.cacheRead >= before);
-  return { ...turn, wireWarning, awaitingRead: input > 0 ? 0 : before, lastTask: task, tokens: input + usage.output, input, read: usage.cacheRead,
+  return { ...turn, ...(previous?.compactAt === undefined ? {} : { compactAt: previous.compactAt }), wireWarning, awaitingRead: input > 0 ? 0 : before, lastTask: task, tokens: input + usage.output, input, read: usage.cacheRead,
     warm: usage.cacheRead > 0 || previous?.warm === true, streak,
     coldAt: freshNotice ? at : streak ? previous?.coldAt ?? 0 : 0,
     coldTokens: freshNotice ? usage.input : streak ? previous?.coldTokens ?? 0 : 0,
@@ -46,4 +47,15 @@ export function gauge(progress: Progress, settings: Readonly<FoldSettings>, ru: 
   if (!progress.masked && progress.tokens < threshold) return `${label} ${ru ? "при" : "at"} ${Math.ceil(100 * threshold / progress.window)}%`;
   if (!progress.warm && (!progress.masked || settings.aggressive)) return ru ? "при появлении данных" : "when eligible";
   return `${label} ${n(progress.pending)}/${n(step)}`;
+}
+
+/** One admission per budget crossing. A no-op (e.g. no safe cut yet) can retry after substantial growth. */
+export function budgetAction(progress: Progress, settings: Readonly<FoldSettings>, busy: boolean) {
+  const { budget } = limits(progress.window, progress.warm, settings);
+  if (!settings.enabled || budget <= 0 || !Number.isFinite(progress.tokens) || progress.tokens <= 0) return "skip";
+  if (progress.tokens < budget) return "rearm";
+  if (progress.pending !== 0 || busy) return "skip";
+  const last = progress.compactAt;
+  if (last !== undefined && progress.tokens < last + Math.max(4096, Math.ceil(budget / 10))) return "skip";
+  return "compact";
 }

@@ -28,8 +28,12 @@ The full footer shows fold count, estimated tokens masked on the last request an
 
 ## Compaction and handoff
 
+After a successful answer or tool-call response reaches the budget with no remaining fold candidates, the worker requests Roam compaction. It respects automatic/background compaction opt-outs and skips active compactions. A persistent per-model guard rearms below budget or after additional growth of 10% of the budget (minimum 4,096 tokens). Roam chooses the safe cut and can find nothing to compact. The footer reflects the last measured request until a new response arrives. Native summarization may incur provider charges.
+
 Ordinary automatic compaction and `/compact` with no instructions use a deterministic index of the selected prefix, without a summarizing model call, when there is indexable material. `/compact <instructions>` still uses Roam's summarizer. This preserves manual control and keeps historical text out of the index's instruction section. The transcript retains all originals.
 
 In the session's command palette (`Cmd+K` / `Ctrl+K`), choose **Fold handoff: export context seed**. Enter the next session's goal, generate the preview, and copy it or download `fold-handoff.md`. It indexes up to the latest 500 transcript entries and never starts a session or calls a model on its own. Choose **Open new private session** to open a sibling session and put the reviewed seed in its draft without sending, or copy/download if you prefer. This honors Roam’s permission check for creating a private session and does not fall back to a shared session. Until the target composer accepts the seed, a per-person, per-session handoff is kept in tab session storage for up to 24 hours (in-memory fallback if storage is unavailable). Closing the tab before insertion may lose the pending seed. Entry IDs reference the source conversation.
 
 This is not a byte-compatible port: it uses the Roam transcript instead of CLI session files and does not reopen spill files from someone else’s CLI or rewrite signed reasoning. Disable the plugin to stop both folding and extractive compaction; the original history is unchanged.
+
+Run the worker integration test with Pi Roam available: `node --import @earendil-works/pi-roam/v1/testing/register --test test/auto.integration.ts`.
