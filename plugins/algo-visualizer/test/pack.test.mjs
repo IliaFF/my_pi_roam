@@ -5,7 +5,7 @@ import {mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {validateSnapshot} from '../pack.mjs';
+import {validateSnapshot} from '../snapshot.mjs';
 import {projectGraph} from '../projection.js';
 
 const cli = fileURLToPath(new URL('../pack.mjs', import.meta.url));

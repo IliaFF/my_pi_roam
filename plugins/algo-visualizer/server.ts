@@ -22,7 +22,7 @@ import {
 } from "@earendil-works/pi-roam/v1/sessions";
 import { algo } from "./plugin.ts";
 import { MapKind, messages, Question } from "./contract.ts";
-import { validateSnapshot } from "./pack.mjs";
+import { validateSnapshot } from "./snapshot.mjs";
 
 const Store = algo.thingValue(MapKind, "snapshot", {
   version: 1,
