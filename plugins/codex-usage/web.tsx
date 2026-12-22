@@ -13,7 +13,7 @@ const ACTIVITY = ["activity"] as const;
 const NO_READ = [] as const;
 
 export default defineFacet((_host, self) => {
-  composerPart(self, { slot: "footer", part: "local.codex-usage.badge", component: CodexQuota });
+  composerPart(self, { slot: "below", part: "local.codex-usage.badge", component: CodexQuota });
 });
 
 function CodexQuota({ where }: ComposerButtonProps) {

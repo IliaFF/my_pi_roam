@@ -9,7 +9,7 @@ import { Meter, type Reading } from "./meter.ts";
 const NO_READ = [] as const;
 
 export default defineFacet((_host, self) => {
-  composerPart(self, { slot: "footer", part: "local.tokenspeed.badge", component: TokenSpeed });
+  composerPart(self, { slot: "below", part: "local.tokenspeed.badge", component: TokenSpeed });
 });
 
 function TokenSpeed({ where }: ComposerButtonProps) {
