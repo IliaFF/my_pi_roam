@@ -4,7 +4,9 @@ import { defineTool, HarnessPlugins, SessionHarness } from "@earendil-works/pi-r
 import { anchor, candidates, contextSize, RECALL, replacement, shouldFold, textOf } from "./fold.ts";
 import { contextFold } from "./plugin.ts";
 import { renderSeed } from "./seed.ts";
-import { FoldState } from "./state.ts";
+import { FoldConfig, FoldState } from "./state.ts";
+import { DEFAULT_SETTINGS } from "./settings.ts";
+import { servePanel } from "./panel.ts";
 
 const EntryNumber = int({ min: 1, max: Number.MAX_SAFE_INTEGER });
 const SearchTerm = str({ min: 1, max: 200 });
@@ -118,6 +120,7 @@ const status = defineTool({
 });
 
 export default defineFacet((host) => {
+  servePanel(host);
   contribute(host, contextFold.id("worker"), (self) => {
     const harness = self.registry(SessionHarness);
     self.contribute(HarnessPlugins, [defineExtension({
@@ -130,11 +133,13 @@ export default defineFacet((host) => {
             if (!agent.tools.some((tool) => tool.name === RECALL) || agent.model === undefined) return;
             const model = api.models.getModel(agent.model.provider, agent.model.modelId);
             if (model === undefined) return;
+            const config = await api.snapshot(FoldConfig, api.conversationId, ctx) ?? DEFAULT_SETTINGS;
+            if (!config.enabled) return;
             const state = await api.snapshot(FoldState, api.conversationId, ctx);
             const old = state?.folded ?? {};
             const existing = Object.keys(old).length > 0;
             const warm = messages.some((message) => message.role === "assistant" && message.model === model.id && message.usage.cacheRead > 0);
-            const targets = candidates(messages, model.contextWindow, existing ? 0 : (warm ? 0.45 : 0.25));
+            const targets = candidates(messages, model.contextWindow, existing ? 0 : (warm ? config.warmPercent : config.coldPercent) / 100, config.tailTokens);
             if (targets.size === 0) return;
             const copy = [...messages];
             let knownSavings = 0;
@@ -158,7 +163,7 @@ export default defineFacet((host) => {
               if (cursor === undefined) break;
             }
             const savings = pending.reduce((total, item) => total + item.savings, 0) / 4;
-            if (shouldFold(contextSize(messages) - knownSavings / 4, savings, model.contextWindow, warm, existing)) {
+            if (shouldFold(contextSize(messages) - knownSavings / 4, savings, model.contextWindow, warm, existing, config)) {
               const open = harness.value;
               if (open !== undefined && !open.closing) {
                 const admitted = await open.durable.commit(async (tx) => {
@@ -190,9 +195,12 @@ export default defineFacet((host) => {
           }
         },
       }), hook(CompactionTask, {
-        beforeCompact: (request) => {
+        beforeCompact: async (request, api, ctx) => {
           // Explicit instructions belong to Roam's native summarizer, not to an extractive index.
           if (request.instructions?.trim()) return;
+          const config = await api.snapshot(FoldConfig, api.conversationId, ctx).catch(() => undefined);
+          ctx.abortSignal?.throwIfAborted();
+          if (config?.enabled === false || config?.compaction === "native") return;
           const summary = renderSeed(request.messages, request.entries);
           return summary === undefined ? undefined : { kind: "summary", summary };
         },

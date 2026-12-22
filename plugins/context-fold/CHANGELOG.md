@@ -1,4 +1,8 @@
 # Changelog
+## [0.3.0]
+
+- Add conversation settings and status to the command palette with permission-checked persistent changes.
+
 
 ## [0.2.0]
 

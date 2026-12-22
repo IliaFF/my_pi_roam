@@ -2,7 +2,7 @@ import type { EntryId, EntryRecord, Message, ToolResultMessage } from "@earendil
 
 export const RECALL = "recall_folded";
 const MIN_TEXT = 2_000;
-const KEEP_RECENT = 12_000;
+import { DEFAULT_SETTINGS, type FoldSettings } from "./settings.ts";
 
 export function textOf(message: ToolResultMessage): string | undefined {
   return message.content.every((part) => part.type === "text")
@@ -27,15 +27,15 @@ export function contextSize(messages: readonly Message[]): number {
   return messages.reduce((total, message) => total + size(message), 0) / 4;
 }
 
-export function shouldFold(footprint: number, savings: number, window: number, warm: boolean, existing: boolean): boolean {
+export function shouldFold(footprint: number, savings: number, window: number, warm: boolean, existing: boolean, settings: Readonly<FoldSettings> = DEFAULT_SETTINGS): boolean {
   const cap = Math.min(window * 0.75, 200_000);
   if (savings <= 0) return false;
   if (footprint >= cap) return true;
-  if (!existing && footprint < window * (warm ? 0.45 : 0.25)) return false;
-  return !warm || savings >= window * 0.12;
+  if (!existing && footprint < window * (warm ? settings.warmPercent : settings.coldPercent) / 100) return false;
+  return !warm || savings >= window * settings.stepPercent / 100;
 }
 
-export function candidates(messages: readonly Message[], contextWindow: number, threshold = 0.45): Map<string, Target> {
+export function candidates(messages: readonly Message[], contextWindow: number, threshold = 0.45, tailTokens = DEFAULT_SETTINGS.tailTokens): Map<string, Target> {
   const targets = new Map<string, Target>();
   if (!Number.isFinite(contextWindow) || contextWindow <= 0) return targets;
   const sizes = messages.map(size);
@@ -48,7 +48,7 @@ export function candidates(messages: readonly Message[], contextWindow: number, 
   const ambiguous = new Set<string>();
   for (let index = messages.length - 1; index >= 0; index--) {
     const message = messages[index]!;
-    if (tail >= KEEP_RECENT && index < boundary && message.role === "toolResult" &&
+    if (tail >= Math.min(tailTokens, contextWindow / 2) * 4 && index < boundary && message.role === "toolResult" &&
       !latestCalls.has(message.toolCallId) && !message.isError && message.toolName !== RECALL) {
       const text = textOf(message);
       if (text !== undefined && text.length >= MIN_TEXT) {

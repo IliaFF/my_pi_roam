@@ -85,3 +85,14 @@ test("an earlier compaction summary is archival, not quoted into the new index",
   assert.match(seed, /Keep the user's words/);
   assert.doesNotMatch(seed, /previous synthetic summary/);
 });
+
+test("custom thresholds affect the ladder; inconsistent settings are rejected", async () => {
+  const { shouldFold } = await import("../fold.ts");
+  const { DEFAULT_SETTINGS, validSettings } = await import("../settings.ts");
+  const configured = { ...DEFAULT_SETTINGS, warmPercent: 60, stepPercent: 5 };
+  assert.equal(validSettings(configured), true);
+  assert.equal(validSettings({ ...configured, coldPercent: 65 }), false);
+  assert.equal(validSettings({ ...configured, tailTokens: NaN }), false);
+  assert.equal(shouldFold(59_000, 6_000, 100_000, true, false, configured), false);
+  assert.equal(shouldFold(60_000, 6_000, 100_000, true, false, configured), true);
+});

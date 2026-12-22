@@ -1,7 +1,8 @@
 {
   "name": "pi-roam-context-fold",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
+  "exports": { "./contract": "./contract.ts" },
   "peerDependencies": { "@earendil-works/pi-roam": "^1.10.0" },
   "scripts": { "test": "node --test test/*.test.ts" }
 }

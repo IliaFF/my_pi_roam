@@ -4,18 +4,22 @@ import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
 import { type Command, command, type EntryRecord, SheetFrame, useAction, useCommand, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { composerPart, type ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useState } from "react";
+import { FoldPanel } from "./contract.ts";
+import { SettingsSheet } from "./settings-sheet.tsx";
 import { contextFold } from "./plugin.ts";
 import { rawMessages, renderSeed } from "./seed.ts";
 
 const messages = contextFold.messages({
-  en: { handoff: "Fold handoff: export context seed" },
-  ru: { handoff: "Fold handoff: экспорт контекста" },
+  en: { handoff: "Fold handoff: export context seed", settings: "Context Fold: settings and status" },
+  ru: { handoff: "Fold handoff: экспорт контекста", settings: "Context Fold: настройки и статус" },
 });
 const Handoff: Command = { id: contextFold.id("handoff"), title: messages.message("handoff") };
+const Settings: Command = { id: contextFold.id("settings"), title: messages.message("settings") };
 const NO_READ = [] as const;
 
 export default defineFacet((_host, self) => {
   command(self, Handoff);
+  command(self, Settings);
   composerPart(self, { slot: "controls", part: contextFold.id("handoff-controls"), component: Commands });
 });
 
@@ -28,9 +32,19 @@ function Commands({ where }: ComposerButtonProps) {
 function HandoffInSession(params: { session: SessionId; conversation: ConversationKey }) {
   const held = useHeld(AgentConversation, params, NO_READ);
   const read = held.kind === "ready" ? held.held.can.read : undefined;
-  const [open, setOpen] = useState(false);
-  useCommand(Handoff, read === undefined ? undefined : () => { setOpen(true); });
-  return open && read !== undefined ? <HandoffSheet read={read} {...params} close={() => setOpen(false)} /> : null;
+  const [open, setOpen] = useState<"handoff" | "settings">();
+  const panel = useHeld(FoldPanel, open === "settings" ? params : undefined, NO_READ);
+  useCommand(Handoff, read === undefined ? undefined : () => { setOpen("handoff"); });
+  useCommand(Settings, read === undefined ? undefined : () => { setOpen("settings"); });
+  const close = () => setOpen(undefined);
+  if (open === "handoff" && read !== undefined) return <HandoffSheet read={read} {...params} close={close} />;
+  if (open !== "settings" || read === undefined) return null;
+  if (panel.kind === "ready" && panel.held.can.read !== undefined) {
+    return <SettingsSheet read={panel.held.can.read} configure={panel.held.can.configure} close={close} />;
+  }
+  return <SheetFrame title="Context Fold" onClose={close}><p style={{ padding: "1rem" }}>
+    {panel.kind === "failed" ? panel.error : panel.kind === "loading" ? "…" : (panel.kind === "unavailable" ? panel.why : undefined) ?? "Settings unavailable"}
+  </p></SheetFrame>;
 }
 
 function HandoffSheet({ read, session, conversation, close }: {
