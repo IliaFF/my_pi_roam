@@ -1,0 +1,224 @@
+diff --git a/plugins/transcript/composer.tsx b/plugins/transcript/composer.tsx
+index 2bad4a5..3116bf8 100644
+--- a/plugins/transcript/composer.tsx
++++ b/plugins/transcript/composer.tsx
+@@ -13,6 +13,7 @@ import {
+ 	type ComposerActions,
+ 	type ComposerAttachDetails,
+ 	type ComposerSubmitDetails,
++	IconButton,
+ 	Notice,
+ } from "@earendil-works/elanor-react";
+ import { checkValue, type PersonId } from "@earendil-works/pi-roam/v1";
+@@ -27,6 +28,7 @@ import {
+ 	useMessageText,
+ 	useRegistry,
+ } from "@earendil-works/pi-roam/v1/web";
++import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
+ import { MentionTypes, pastedMentionParts } from "@earendil-works/pi-roam/v1/web/mentions";
+ import {
+ 	type KeyboardEvent,
+@@ -45,6 +47,7 @@ import {
+ } from "react";
+ import { Attachers, PARTS_LOADING, type PartsReport, useAttachParts } from "./attachers.tsx";
+ import { ChatPending } from "./chat-mode.tsx";
++import { AndroidEnter } from "./detail.ts";
+ import { ChatToggle } from "./chat-toggle.tsx";
+ import { useChipScopes } from "./chip-scopes.ts";
+ import {
+@@ -229,21 +232,36 @@ function PersonComposer(props: ComposerProps & { readonly person: PersonId }) {
+ 	const isQueue = useKeyMatch(Queue);
+ 	const isSendOther = useKeyMatch(SendOther);
+ 	const isChatMode = useKeyMatch(ChatMode);
+-	// The field's own keys, the person's to change: Queue queues, Send steers (not on a touch screen, where Enter adds a
+-	// line and only the send button sends); with chat mode, Send other sends the other way (to Pi while it is on, to
+-	// the people while it is off) and Chat mode switches it. Elanor's own key (`submitShortcut`, mod+Enter) is held
+-	// back when it is none of them, so only the person's keys send; any other key goes on to Elanor's editor (a line, a
+-	// chip's Backspace).
++	const [androidEnter] = usePreference(AndroidEnter);
++	const androidSend = touch && /Android/i.test(navigator.userAgent) && androidEnter === "send";
++	// Some Android IMEs report Unidentified/229 instead of Enter. Capture the edit before
++	// Elanor consumes it. A normal Enter is cancelled on keydown and produces no edit.
++	const shiftEnter = useRef(false);
++	const bindAndroid = useCallback((field: HTMLDivElement | null) => {
++		if (!field) return;
++		const beforeInput = (event: InputEvent) => {
++			if (event.inputType !== "insertParagraph" && event.inputType !== "insertLineBreak") return;
++			if (shiftEnter.current || !event.cancelable || event.defaultPrevented || event.isComposing || field.hasAttribute("data-popup-open")) return;
++			event.preventDefault();
++			event.stopImmediatePropagation();
++			sendAs("steer");
++		};
++		field.addEventListener("beforeinput", beforeInput, true);
++		return () => field.removeEventListener("beforeinput", beforeInput, true);
++	}, [sendAs]);
+ 	const onPromptKey = useCallback(
+ 		(event: KeyboardEvent<HTMLDivElement>) => {
+ 			const native = event.nativeEvent;
++			shiftEnter.current = native.key === "Enter" && native.shiftKey;
+ 			// An input method's keys are its own, and an open list at the caret takes Enter first.
+ 			if (native.isComposing || event.defaultPrevented || event.currentTarget.hasAttribute("data-popup-open"))
+ 				return;
+ 			const chat = latest.current.props.chat;
+ 			const queue = isQueue(native);
+ 			// Send and Queue first: a person who moved Send onto Send other's key sends with it.
+-			if (queue || (!touch && isSend(native))) {
++			const phoneEnter = androidSend && native.key === "Enter" && native.keyCode !== 229 &&
++				!native.shiftKey && !native.ctrlKey && !native.altKey && !native.metaKey;
++			if (queue || phoneEnter || (!touch && isSend(native))) {
+ 				event.preventDefault();
+ 				sendAs(queue ? "followUp" : "steer");
+ 			} else if (chat !== undefined && isChatMode(native)) {
+@@ -255,7 +273,7 @@ function PersonComposer(props: ComposerProps & { readonly person: PersonId }) {
+ 			} else if (native.key === "Enter" && !native.shiftKey && (native.metaKey || native.ctrlKey))
+ 				event.preventDefault();
+ 		},
+-		[isSend, isQueue, isSendOther, isChatMode, touch, sendAs],
++		[isSend, isQueue, isSendOther, isChatMode, touch, sendAs, androidSend],
+ 	);
+ 	// Not on a touch screen: the focus would raise the keyboard unasked.
+ 	const focusText = useCallback(() => {
+@@ -354,6 +372,8 @@ function PersonComposer(props: ComposerProps & { readonly person: PersonId }) {
+ 				<Composer.Prompt
+ 					aria-label={t("message")}
+ 					data-message=""
++					enterKeyHint={androidSend ? "send" : undefined}
++					ref={androidSend ? bindAndroid : undefined}
+ 					onKeyDown={onPromptKey}
+ 					placeholder={placeholder ?? t("placeholder")}
+ 				/>
+@@ -370,6 +390,22 @@ function PersonComposer(props: ComposerProps & { readonly person: PersonId }) {
+ 						<ChatToggle on={chatOn} toggle={chatToggle} />
+ 					)}
+ 					{controls ? <ComposerButtons slot="controls" where={where} /> : null}
++					{androidSend ? (
++						<IconButton
++							aria-label={t("newLine")}
++							hierarchy="tertiary"
++							type="button"
++							onMouseDown={keepFocusOnControls}
++							onClick={() => {
++								actions.current?.insert("\n");
++								actions.current?.focus({ at: "caret" });
++							}}
++						>
++							<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
++								<path d="M20 5v10H4m6-6-6 6 6 6" />
++							</svg>
++						</IconButton>
++					) : null}
+ 					<SendOrStop
+ 						other={chatOn === undefined ? undefined : otherTo(chatOn)}
+ 						sendAs={menu}
+@@ -378,7 +414,7 @@ function PersonComposer(props: ComposerProps & { readonly person: PersonId }) {
+ 				</Composer.Controls>
+ 			</Composer.InputGroup>
+ 		),
+-		[t, stoppable, stop, where, controls, placeholder, attachable, menu, onPromptKey, chatOn, chatToggle],
++		[t, stoppable, stop, where, controls, placeholder, attachable, menu, onPromptKey, chatOn, chatToggle, androidSend, bindAndroid],
+ 	);
+ 	// The completions look in the composer's place and in the places the draft's chips add.
+ 	const { location } = props;
+diff --git a/plugins/transcript/detail-picker.tsx b/plugins/transcript/detail-picker.tsx
+index 5ba0f42..f4ef003 100644
+--- a/plugins/transcript/detail-picker.tsx
++++ b/plugins/transcript/detail-picker.tsx
+@@ -7,7 +7,7 @@ import {
+ 	type PreferenceControlProps,
+ 	usePreference,
+ } from "@earendil-works/pi-roam/v1/web/preferences";
+-import { type Detail, DetailLevel } from "./detail.ts";
++import { AndroidEnter, type Detail, DetailLevel } from "./detail.ts";
+ import { messages } from "./messages.ts";
+ 
+ const LEVELS: readonly Detail[] = [1, 2, 3, 4];
+@@ -26,3 +26,17 @@ export function DetailPicker(named: PreferenceControlProps) {
+ 		/>
+ 	);
+ }
++
++export function AndroidEnterPicker(named: PreferenceControlProps) {
++	const [value, set] = usePreference(AndroidEnter);
++	const { t } = useMessages(messages);
++	return (
++		<PreferenceChoice
++			data={{ "data-preference-choice": AndroidEnter.name }}
++			onPick={set}
++			options={[{ value: "send", label: t("send") }, { value: "newline", label: t("newLine") }] as const}
++			value={value}
++			{...named}
++		/>
++	);
++}
+diff --git a/plugins/transcript/detail.ts b/plugins/transcript/detail.ts
+index ae10382..8a8fd6c 100644
+--- a/plugins/transcript/detail.ts
++++ b/plugins/transcript/detail.ts
+@@ -22,3 +22,9 @@ export const DetailLevel = transcriptPlugin.preference<Detail>("detail", {
+ 	schema: oneOf(1, 2, 3, 4),
+ 	default: 2,
+ });
++
++export const AndroidEnter = transcriptPlugin.preference<"send" | "newline">("android-enter", {
++	version: 1,
++	schema: oneOf("send", "newline"),
++	default: "send",
++});
+diff --git a/plugins/transcript/messages.ts b/plugins/transcript/messages.ts
+index 0267a64..a412ca1 100644
+--- a/plugins/transcript/messages.ts
++++ b/plugins/transcript/messages.ts
+@@ -170,6 +170,8 @@ export const messages = transcriptPlugin.messages({
+ 		copy: "Copy",
+ 		/** The detail level in the person's own modal route: its group, its title, what it means and each level's name. */
+ 		detailGroup: "Transcript",
++		androidEnter: "Enter on Android",
++		newLine: "New line",
+ 		detail: "Detail level",
+ 		detailHint: "How much of each turn the transcript shows",
+ 		detailLevel: (level: number): string =>
+diff --git a/plugins/transcript/server.ts b/plugins/transcript/server.ts
+index 6a764bc..2b1e083 100644
+--- a/plugins/transcript/server.ts
++++ b/plugins/transcript/server.ts
+@@ -4,10 +4,10 @@ import { allow, constant, defineFacet, deny, Group, ShareList } from "@earendil-
+ import { callerKey, givesTo, SessionAccess } from "@earendil-works/pi-roam/v1/server";
+ import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
+ import { ChatMember, NO_GROUP } from "./chat-member.ts";
+-import { DetailLevel } from "./detail.ts";
++import { AndroidEnter, DetailLevel } from "./detail.ts";
+ 
+ export default defineFacet((host, self) => {
+-	self.contribute(Preferences, [DetailLevel]);
++	self.contribute(Preferences, [DetailLevel, AndroidEnter]);
+ 	host.serve(
+ 		ChatMember,
+ 		({ session, thing }, _principal, { member, size }, self) => {
+diff --git a/plugins/transcript/web.tsx b/plugins/transcript/web.tsx
+index 9cd01a2..7421f1b 100644
+--- a/plugins/transcript/web.tsx
++++ b/plugins/transcript/web.tsx
+@@ -57,8 +57,8 @@ import {
+ 	WorkingMark,
+ } from "./contract.web.ts";
+ import { ConversationModels } from "./conversation-model.ts";
+-import { DetailLevel } from "./detail.ts";
+-import { DetailPicker } from "./detail-picker.tsx";
++import { AndroidEnter, DetailLevel } from "./detail.ts";
++import { AndroidEnterPicker, DetailPicker } from "./detail-picker.tsx";
+ import { TranscriptDockView } from "./dock.tsx";
+ import { HandedSendsHold } from "./handed-sends.tsx";
+ import { FRAMES } from "./live-store.ts";
+@@ -162,6 +162,12 @@ export default defineFacet((host, self) => {
+ 	pageHold(self, DetailCommandHold);
+ 	// The sends handed over to the sessions they made, sent by the page: a send goes on when its composer goes.
+ 	pageHold(self, HandedSendsHold);
++	preferenceView(self, {
++		preference: AndroidEnter,
++		title: messages.message("androidEnter"),
++		group: messages.message("detailGroup"),
++		component: AndroidEnterPicker,
++	});
+ 	preferenceView(self, {
+ 		preference: DetailLevel,
+ 		title: messages.message("detail"),
