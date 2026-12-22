@@ -1,0 +1,93 @@
+.av-editor {
+  --av-bg: light-dark(#fbfcfe, #15191f);
+  --av-ink: light-dark(#24344a, #dce5f2);
+  --av-accent: light-dark(#1756b1, #8cbcff);
+  --av-tint: light-dark(#dceaff, #253f61);
+  --av-gutter: calc(var(--av-digits, 2ch) + 22px);
+  position: relative;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  color: var(--av-ink);
+  background: var(--av-bg);
+  direction: ltr;
+  font: 13px/var(--av-row) ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace;
+  font-variant-ligatures: none;
+  letter-spacing: normal;
+  text-align: left;
+  tab-size: 4;
+}
+.av-editor:focus-within { outline: 2px solid var(--av-accent); outline-offset: -2px; }
+.av-editor .av-gutter, .av-editor .av-mirror, .av-editor > textarea {
+  position: absolute;
+  inset: 0 0 0 var(--av-gutter);
+  box-sizing: border-box;
+  margin: 0;
+  overflow: hidden;
+  font: inherit;
+  font-variant-ligatures: none;
+  letter-spacing: inherit;
+  tab-size: inherit;
+  white-space: pre;
+}
+.av-editor .av-gutter {
+  left: 0;
+  width: var(--av-gutter);
+  text-align: right;
+  user-select: none;
+  color: light-dark(#637286, #90a0b7);
+  border-right: 1px solid light-dark(#dce3ed, #343d4a);
+}
+.av-editor .av-gutter > div, .av-editor .av-mirror > div {
+  position: absolute;
+  height: var(--av-row);
+}
+.av-editor .av-gutter > div { inset-inline: 0; padding-right: 10px; cursor: pointer; }
+.av-editor .av-gutter > div:hover, .av-editor .av-active {
+  color: var(--av-accent);
+  background: var(--av-tint);
+  box-shadow: inset 3px 0 var(--av-accent);
+}
+.av-editor .av-mirror { pointer-events: none; user-select: none; }
+.av-editor > textarea {
+  display: block;
+  width: calc(100% - var(--av-gutter));
+  height: 100%;
+  padding: var(--av-pad);
+  border: none;
+  border-radius: 0;
+  outline: none;
+  resize: none;
+  overflow: auto;
+  overflow-wrap: normal;
+  overscroll-behavior: contain;
+  background: transparent;
+  color: transparent;
+  caret-color: var(--av-ink);
+}
+.av-editor > textarea::selection {
+  color: transparent;
+  background-color: color-mix(in srgb, var(--av-accent) 25%, transparent);
+}
+.av-editor .av-comment { color: light-dark(#596e65, #95ae9c); }
+.av-editor .av-string { color: light-dark(#067452, #92dbb5); }
+.av-editor .av-number { color: light-dark(#a04113, #f8b18d); }
+.av-editor .av-keyword { color: light-dark(#8237a0, #daabff); }
+.av-editor .av-type { color: light-dark(#07687e, #77d7e8); }
+.av-editor .av-call { color: light-dark(#2555ab, #a1c5ff); }
+.av-editor .av-bound { background: var(--av-tint); padding-block: 2px; box-shadow: 0 1px var(--av-accent); }
+@media (forced-colors: active) {
+  .av-editor .av-mirror { visibility: hidden; }
+  .av-editor > textarea { color: CanvasText; }
+  .av-editor > textarea::selection { color: HighlightText; background: Highlight; }
+  .av-editor .av-active { outline: 1px solid Highlight; outline-offset: -1px; }
+}
+.av-editor .av-point, .av-editor:focus-within .av-caret {
+  display: inline-block;
+  width: 0;
+  height: 1.1em;
+  vertical-align: text-bottom;
+  box-shadow: 2px 0 var(--av-accent);
+  outline: 1px solid var(--av-accent);
+}
+.av-editor .av-newline::after { content: " "; }

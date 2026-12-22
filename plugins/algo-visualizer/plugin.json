@@ -1,0 +1,8 @@
+{
+  "name": "my-pi-roam.algo",
+  "version": "0.1.0",
+  "title": "Algo Visualizer",
+  "description": "Explore an agent's algorithm map side by side with the source snapshot.",
+  "icon": "code",
+  "requires": ["pi.harness", "pi.sessions"]
+}

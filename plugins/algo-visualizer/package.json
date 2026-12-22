@@ -1,0 +1,15 @@
+{
+  "name": "@my-pi-roam/algo-visualizer",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@earendil-works/pi-roam": "^1.10.0"
+  },
+  "exports": {
+    "./contract.ts": "./contract.ts"
+  },
+  "peerDependencies": {
+    "@earendil-works/pi-roam": "^1.10.0"
+  }
+}

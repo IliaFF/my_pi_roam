@@ -1,0 +1,93 @@
+.algo {
+  color-scheme: light dark;
+  --paper: light-dark(#fff,#1d232c);
+  --canvas: light-dark(#f4f7fa,#15191f);
+  --stroke: light-dark(#d5dfe8,#384351);
+  --ink: light-dark(#1a2a3b,#e3ecf7);
+  --muted: light-dark(#536679,#acbcd1);
+  --link: light-dark(#06685c,#68dfc5);
+  --soft: light-dark(#e1f4ef,#173c36);
+  --warn: light-dark(#994508,#ffbb73);
+  --blue: light-dark(#225eb2,#8cbcff);
+  --line: light-dark(#6f849a,#879ab4);
+  background:var(--paper);color:var(--ink);height:100%;position:relative;
+  font:13px/1.45 system-ui,sans-serif;container-type:inline-size;
+  display:flex;flex-direction:column;overflow:hidden;
+}
+.algo *, .algo {box-sizing:border-box}
+.algo :is(h3,h4,p){margin:0 0 8px;white-space:pre-line;overflow-wrap:anywhere}
+.algo h4 {margin-top:10px}
+.algo :is(input,select,button){border:1px solid var(--stroke);border-radius:7px;background:var(--paper);color:inherit;font:inherit;padding:5px 9px;min-width:0}
+.algo :is(button,select,summary){cursor:pointer;overflow-wrap:anywhere}
+.algo button{font-weight:550;transition:background .12s,border-color .12s}
+.algo button:disabled{opacity:.42;cursor:default}
+.algo button.accent {background:#116756;color:white;border-color:#116756}
+.algo button:hover:not(:disabled), .algo [aria-pressed=true]{background:var(--soft);border-color:var(--link);color:var(--link)}
+.algo :focus-visible{outline:2px solid var(--blue);outline-offset:-2px}
+.bar,.tools,.actions {display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.bar,.tools {padding:8px 10px;border-bottom:1px solid var(--stroke);flex:none}
+.bar input,.bar select{flex:1;background:var(--canvas)}
+.bar input {min-width:125px}
+.bar button {white-space:nowrap}
+.results {position:absolute;z-index:5;inset:auto 10px;top:48px;display:grid;max-height:58%;overflow:auto;box-shadow:0 12px 30px #0002;background:var(--paper);border:1px solid var(--stroke);border-radius:10px;padding:6px}
+.results button {text-align:left;border-color:transparent}
+.work,.visual,.source,.viewport,.editor {display:flex;min-width:0;min-height:0;flex:1}
+.visual,.source {flex-direction:column;overflow:hidden}
+.visual {flex:0 0 58%}
+.split {flex:0 0 7px;background:var(--stroke);border-inline:2px solid var(--canvas);cursor:col-resize;touch-action:none}
+.split:hover {background:var(--link)}
+.no-code .visual{flex:1!important}
+.no-code .split,.no-code .source,.detail:empty,.results:empty,.tools:empty,.status:empty{display:none}
+.status,.algo .warning {color:var(--warn)}
+.status{padding:4px 10px}
+.intro,.detail {padding:10px 14px;max-height:33%;overflow:auto;flex:none;border-bottom:1px solid var(--stroke)}
+.intro summary {font-size:15px;font-weight:650;line-height:1.35;letter-spacing:-.02em}
+.intro summary::marker{color:var(--link)}
+.intro p {margin-top:8px;color:var(--muted)}
+.detail{background:var(--canvas);border-left:3px solid var(--link)}
+.close {float:right;position:sticky;top:0}
+.detail button,.entry button{margin:2px}
+.detail .relation{display:block;color:var(--link);text-align:left}
+.tools {font-size:12px;max-height:24%;overflow:auto}
+.tools button{padding:3px 7px}
+.tools small {font-size:12px;color:var(--muted)}
+.viewport {display:block;position:relative;overflow:auto;overscroll-behavior:contain;background:var(--canvas);overflow-anchor:none}
+.list {padding:14px}
+.list .card,.entry {margin-bottom:10px}
+.entry {padding:10px;border-bottom:1px solid var(--stroke)}
+.entry p {color:var(--muted);margin:6px 2px}
+.pseudo {display:block;width:100%;text-align:left;white-space:pre;tab-size:4}
+.algo .pseudo {font:13px/1.55 ui-monospace,monospace;background:none;border:0;padding:0 6px;min-width:max-content;border-radius:4px}
+.algo pre.pseudo {overflow:auto;min-width:0}
+.pseudo b {color:var(--blue)}.pseudo .number{color:var(--warn)}
+.graph {background-image:radial-gradient(var(--stroke) .85px, transparent .9px);background-size:16px 16px;background-attachment:local}
+.world {position:relative;overflow:hidden}
+.grid {position:absolute;width:max-content;display:grid;column-gap:66px;transform-origin:0 0}
+.card {--tint:var(--blue);display:flex;flex-direction:column;background:var(--paper);border:1px solid var(--stroke);border-top:3px solid var(--tint);border-radius:12px;box-shadow:0 3px 7px #102e4210}
+.card.group {--tint:var(--link);box-shadow:0 4px var(--paper),0 5px var(--stroke),0 8px var(--paper),0 9px var(--stroke)}
+.card.condition {--tint:var(--warn)}.card.exit {--tint:light-dark(#7541b0,#c6a4ff)}
+.card:hover,.card.related {border-color:var(--link)}
+.algo .selected {outline:2px solid var(--link);outline-offset:2px;background:var(--soft)}
+.card .head,.card .head:hover:not(:disabled) {flex:1;display:flex;flex-direction:column;text-align:left;background:none;border:none;padding:12px 14px;gap:6px;font-weight:400;color:var(--muted)}
+.head strong {color:var(--ink);font-size:15px;line-height:1.3}
+.head .tag {display:flex;width:100%;justify-content:space-between;color:var(--tint);text-transform:uppercase;font-size:10px;letter-spacing:.08em;font-weight:700}
+.head .lines {font:12px monospace;letter-spacing:normal;color:var(--muted)}
+.actions {padding:7px 10px;border-top:1px solid var(--stroke);justify-content:space-between}
+.actions button {font-size:12px;color:var(--link);padding:3px 5px;background:none;border-color:transparent}
+.dragging,.dragging * {cursor:grabbing!important;user-select:none}
+.edges {position:absolute;inset:0;pointer-events:none;overflow:visible}
+.edges g {color:var(--line);fill:currentColor;cursor:pointer;outline:none}
+.edges .wire,.edges .hit {fill:none;stroke:currentColor;stroke-width:2}
+.edges .back .wire {stroke-dasharray:6 4}
+.edges .hit {stroke:transparent;stroke-width:13;pointer-events:stroke}
+.edges foreignObject {text-align:center;pointer-events:auto}
+.edge-text {display:inline-block;max-width:100%;padding:2px 6px;font:600 12px/1.3 system-ui,sans-serif;border:1px solid var(--stroke);border-radius:6px;color:var(--muted);background:var(--paper);overflow-wrap:anywhere}
+.edges g:is(:hover,:focus) {color:var(--link)}
+.edges g:is(:hover,:focus) .wire {stroke-width:4}
+.edges g:is(:hover,:focus) .edge-text {color:var(--link);border-color:currentColor}
+@container (max-width:760px){
+  .work{flex-direction:column}.split{cursor:row-resize;border-inline:none;border-block:2px solid var(--canvas)}
+  .bar,.tools {padding:5px;gap:4px}.bar button{font-size:12px;padding:4px 6px}
+  .intro,.detail{padding:7px 10px}.intro summary {font-size:14px}
+}
+@container (max-width:520px){.bar input{order:1;min-width:100%}.results{top:78px}}
