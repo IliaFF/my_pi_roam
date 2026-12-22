@@ -1,0 +1,118 @@
+diff --git a/plugins/transcript/composer-buttons.tsx b/plugins/transcript/composer-buttons.tsx
+index 8450aad..165844f 100644
+--- a/plugins/transcript/composer-buttons.tsx
++++ b/plugins/transcript/composer-buttons.tsx
+@@ -25,6 +25,9 @@ type ButtonPart = Extract<ComposerPart, { readonly slot: "controls" | "footer" |
+ 
+ /** How many buttons of a slot a phone shows before the rest go into More. */
+ const PHONE_BUTTONS = 2;
++export function isStatPart(part: string): boolean {
++	return part === "local.codex-usage.badge" || part === "local.tokenspeed.badge" || part.endsWith("handoff-controls");
++}
+ 
+ /** The buttons of `slot`, where the composer writes; renders inside a `Composer.Root`. */
+ export function ComposerButtons(props: { readonly slot: ButtonPart["slot"]; readonly where: MentionWhere }) {
+@@ -51,7 +54,7 @@ export function ComposerButtons(props: { readonly slot: ButtonPart["slot"]; read
+ 		<>
+ 			{shown.map(({ part, component: Button }) => (
+ 				// biome-ignore lint/a11y/noStaticElementInteractions: no control of its own; it keeps a press on its button from moving the focus.
+-				<span className={styles.entry} key={part} onMouseDown={keepFocus}>
++				<span className={styles.entry} data-stat={isStatPart(part) ? "" : undefined} key={part} onMouseDown={keepFocus}>
+ 					<Button {...button} />
+ 				</span>
+ 			))}
+diff --git a/plugins/transcript/composer.module.css b/plugins/transcript/composer.module.css
+index 2348abf..93a7d70 100644
+--- a/plugins/transcript/composer.module.css
++++ b/plugins/transcript/composer.module.css
+@@ -329,3 +329,10 @@
+ 	block-size: auto;
+ 	margin-inline-start: var(--semantic-dimension-space-gap-medium);
+ }
++
++/* Keep the extensions mounted (handoff listeners and live speed measurements).
++ * Do not hide onboarding or other unrelated contributions to the same row. */
++.below[data-stats-hidden] > .entry[data-stat],
++.below[data-stats-hidden]:not(:has(> .entry:not([data-stat]) > *)) {
++	display: none;
++}
+diff --git a/plugins/transcript/composer.tsx b/plugins/transcript/composer.tsx
+index 3116bf8..0ff118c 100644
+--- a/plugins/transcript/composer.tsx
++++ b/plugins/transcript/composer.tsx
+@@ -26,6 +26,7 @@ import {
+ 	useMe,
+ 	useMessages,
+ 	useMessageText,
++	useNarrowViewport,
+ 	useRegistry,
+ } from "@earendil-works/pi-roam/v1/web";
+ import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
+@@ -66,7 +67,7 @@ import {
+ 	type UploadChip,
+ } from "./chips.tsx";
+ import styles from "./composer.module.css";
+-import { ComposerButtons, keepFocusOnControls } from "./composer-buttons.tsx";
++import { ComposerButtons, isStatPart, keepFocusOnControls } from "./composer-buttons.tsx";
+ import { ChatMode, Queue, Send, SendOther, Stop } from "./composer-keys.ts";
+ import {
+ 	type ComposerChat,
+@@ -366,6 +367,10 @@ function PersonComposer(props: ComposerProps & { readonly person: PersonId }) {
+ 		() => belows && [...(parts?.values() ?? [])].some(({ value }) => value.slot === "below"),
+ 		[belows, parts],
+ 	);
++	const narrow = useNarrowViewport();
++	const [statsOpen, setStatsOpen] = useState(false);
++	const compactStats = touch && narrow && below && where.session !== undefined &&
++		[...(parts?.values() ?? [])].some(({ value }) => value.slot === "below" && isStatPart(value.part));
+ 	const field = useMemo(
+ 		() => (
+ 			<Composer.InputGroup data-composer-field="">
+@@ -389,6 +394,20 @@ function PersonComposer(props: ComposerProps & { readonly person: PersonId }) {
+ 					{chatOn === undefined || chatToggle === undefined ? null : (
+ 						<ChatToggle on={chatOn} toggle={chatToggle} />
+ 					)}
++					{compactStats ? (
++						<IconButton
++							aria-label="Session statistics"
++							aria-expanded={statsOpen}
++							hierarchy="tertiary"
++							type="button"
++							onMouseDown={keepFocusOnControls}
++							onClick={() => setStatsOpen((open) => !open)}
++						>
++							<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
++								<path d={statsOpen ? "M5 16l7-7 7 7" : "M5 20v-7m7 7V4m7 16V9"} />
++							</svg>
++						</IconButton>
++					) : null}
+ 					{controls ? <ComposerButtons slot="controls" where={where} /> : null}
+ 					{androidSend ? (
+ 						<IconButton
+@@ -414,7 +433,7 @@ function PersonComposer(props: ComposerProps & { readonly person: PersonId }) {
+ 				</Composer.Controls>
+ 			</Composer.InputGroup>
+ 		),
+-		[t, stoppable, stop, where, controls, placeholder, attachable, menu, onPromptKey, chatOn, chatToggle, androidSend, bindAndroid],
++		[t, stoppable, stop, where, controls, placeholder, attachable, menu, onPromptKey, chatOn, chatToggle, androidSend, bindAndroid, compactStats, statsOpen],
+ 	);
+ 	// The completions look in the composer's place and in the places the draft's chips add.
+ 	const { location } = props;
+@@ -458,7 +477,7 @@ function PersonComposer(props: ComposerProps & { readonly person: PersonId }) {
+ 					) : null}
+ 				</StoppingPanel>
+ 				{below ? (
+-					<div className={styles.below} data-composer-below="">
++					<div className={styles.below} data-composer-below="" data-stats-hidden={compactStats && !statsOpen ? "" : undefined}>
+ 						<ComposerButtons slot="below" where={where} />
+ 					</div>
+ 				) : null}
+@@ -472,6 +491,8 @@ function PersonComposer(props: ComposerProps & { readonly person: PersonId }) {
+ 			footed,
+ 			footers,
+ 			below,
++			compactStats,
++			statsOpen,
+ 			header,
+ 			noticeText,
+ 			closeNotice,
