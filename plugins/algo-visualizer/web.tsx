@@ -9,7 +9,7 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { MapKind, View, messages } from "./contract.ts";
 import { mount } from "./viewer.ts";
-import { styles } from "./styles.ts";
+import { panelRoot } from "./panel.ts";
 
 export default defineFacet((_host, self) => {
   thingPage(self, MapKind, {
@@ -39,13 +39,7 @@ function Explorer({ held }: ThingViewProps<typeof MapKind, ["snapshot"]>) {
   useEffect(() => {
     setDraft(undefined);
     setSent(false);
-    const element = host.current!;
-    const shadow = element.shadowRoot ?? element.attachShadow({ mode: "open" });
-    const style = document.createElement("style");
-    style.textContent = styles;
-    const root = document.createElement("div");
-    root.style.cssText = "height:100%;width:100%;min-height:0;overflow:hidden";
-    shadow.replaceChildren(style, root);
+    const root = panelRoot(host.current!);
     if (!snapshot) return;
     const dispose = mount(root, JSON.parse(snapshot), (message) => {
       setDraft(message.slice(0, 4000));
@@ -53,7 +47,7 @@ function Explorer({ held }: ThingViewProps<typeof MapKind, ["snapshot"]>) {
     });
     return () => {
       dispose();
-      shadow.replaceChildren();
+      root.remove();
     };
   }, [snapshot]);
   return (

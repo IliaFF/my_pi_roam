@@ -21,10 +21,8 @@ test("Algo Visualizer: graph, source, reverse, pseudocode and a question", async
     stdin: {
       resolveDir: dir,
       contents: `
-  import {mount} from './viewer.ts';import {styles} from './styles.ts';
-  const shadow=document.querySelector('main').attachShadow({mode:'open'});
-  const style=document.createElement('style');style.textContent=styles;
-  const root=document.createElement('div');root.style.height='100%';shadow.append(style,root);
+  import {mount} from './viewer.ts';import {panelRoot} from './panel.ts';
+  const root=panelRoot(document.querySelector('main'));
   window.load=s=>{window.dispose?.();window.dispose=mount(root,s,t=>window.question=t)};`,
     },
     bundle: true,
@@ -42,7 +40,16 @@ test("Algo Visualizer: graph, source, reverse, pseudocode and a question", async
     const errors = [];
     page.on("pageerror", (e) => errors.push(e.message));
     page.setDefaultTimeout(3500);
-    await page.setContent('<main style="height:760px"></main>');
+    await page.setContent(
+      `<meta http-equiv="Content-Security-Policy" content="style-src 'self'"><main></main>`,
+    );
+    await page.evaluate(() => {
+      document.querySelector("main").style.height = "760px";
+      window.violations = [];
+      document.addEventListener("securitypolicyviolation", (e) =>
+        window.violations.push(e.violatedDirective),
+      );
+    });
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
     await page.evaluate(
       (s) => window.load(s),
@@ -51,6 +58,18 @@ test("Algo Visualizer: graph, source, reverse, pseudocode and a question", async
     const click = (name) =>
       page.getByRole("button", { name, exact: true }).first().click();
     assert.equal(await page.locator(".card").count(), 2);
+    const layout = () =>
+      page.locator(".grid").evaluate((el) => getComputedStyle(el).display);
+    assert.equal(await layout(), "grid");
+    await page.setViewportSize({ width: 630, height: 840 });
+    assert.equal(
+      await page
+        .locator(".work")
+        .evaluate((el) => getComputedStyle(el).flexDirection),
+      "column",
+    );
+    assert.equal(await layout(), "grid");
+    await page.setViewportSize({ width: 1300, height: 800 });
     await click("Открыть →");
     if (await page.getByText("Все подробно", { exact: true }).count())
       await click("Все подробно");
@@ -83,15 +102,23 @@ test("Algo Visualizer: graph, source, reverse, pseudocode and a question", async
         await page.locator(".card").count(),
         snapshot.data.overview.nodes.length,
       );
-      await page
-        .getByRole("searchbox")
-        .fill(snapshot.data.sections.find((s) => s.layout === "graph").title);
+      await page.getByRole("searchbox").fill("Луч ∩ треугольник");
       await page.locator(".results button").first().click();
       await page.locator(".card").first().waitFor();
+      await page.setViewportSize({ width: 630, height: 840 });
+      await page.emulateMedia({ colorScheme: "dark" });
+      await click("Свернуть все");
+      await page
+        .locator(".card")
+        .filter({ hasText: "Проверить плоскость" })
+        .getByText("Подробнее")
+        .click();
+      assert.equal(await layout(), "grid");
       if (process.env.ALGO_SCREENSHOT)
         await page.screenshot({ path: process.env.ALGO_SCREENSHOT });
     }
     await page.evaluate(() => window.dispose());
+    assert.deepEqual(await page.evaluate(() => window.violations), []);
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();
