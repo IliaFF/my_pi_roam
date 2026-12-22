@@ -139,16 +139,22 @@ export function mount(root: HTMLElement, snapshot: any, ask: (message:string)=>v
     status.textContent = !available(path) ? 'Файл недоступен' : freshness[path] === 'changed' ? 'Файл изменился после анализа' : ''
     editor.show(path,available(path) ? files[path] : '',binding,scroll)
   }
-  function reverse(line:number, character:number) {
+  function reverse(line:number, character:number, keyboard:boolean) {
     if (disposed || !model) return
     const candidates: {node:any, binding:any}[] = []
+    const sameLine: typeof candidates = []
     for (const node of model.nodes) {
       for (const src of sources.get(node.id) && route.kind === 'overview' ? sources.get(node.id)! : [node]) {
-        if ((src.file ?? route.item?.file) === file && matches(src.binding,line,character)) candidates.push({node,binding:src.binding})
+        const b=src.binding
+        if ((src.file ?? route.item?.file) !== file || !b) continue
+        if (matches(b,line,character)) candidates.push({node,binding:b})
+        else if (keyboard && line>=b.start.line && (line<b.end.line || (line===b.end.line && b.end.character>0))) sameLine.push({node,binding:b})
       }
     }
-    const match = candidates.length === 1 ? candidates[0] : undefined
-    mark(match?.node, true)
+    // Indentation is often outside the anchor. Never guess between overlapping steps.
+    const hits = candidates.length ? candidates : sameLine
+    const match = hits.length === 1 ? hits[0] : undefined
+    mark(match?.node, true, keyboard)
     show(file,match?.binding,false)
   }
   function toggleCode(on:boolean) {
@@ -264,7 +270,7 @@ export function mount(root: HTMLElement, snapshot: any, ask: (message:string)=>v
     }
     detail.scrollTop=0
   }
-  function mark(n?:any,scroll=false) {
+  function mark(n?:any,scroll=false,keyboard=false) {
     cards.get(route.selected!)?.classList.remove('selected')
     route.selected=n?.id
     const card=cards.get(route.selected!)
@@ -273,7 +279,7 @@ export function mount(root: HTMLElement, snapshot: any, ask: (message:string)=>v
       const box=card.getBoundingClientRect(), r=view.getBoundingClientRect()
       function shift(a:number,b:number,size:number) {return a<0?a-10:b>size?Math.min(a,b-size+10):0}
       const left=shift(box.left-r.left,box.right-r.left,view.clientWidth),top=shift(box.top-r.top,box.bottom-r.top,view.clientHeight)
-      if (left || top) view.scrollBy({top,left,behavior:motion()?'smooth':'instant'})
+      if (left || top) view.scrollBy({top,left,behavior:!keyboard && motion()?'smooth':'instant'})
     }
   }
   function select(n:any,scroll=false) {

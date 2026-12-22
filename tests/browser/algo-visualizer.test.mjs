@@ -165,7 +165,29 @@ test("Algo Visualizer: graph, source, reverse, pseudocode and a question", async
         .locator(".step.selected")
         .filter({ hasText: "Рёбра" })
         .waitFor();
+      // Move from line 36 through blank lines and indentation, without the mouse.
+      await page.emulateMedia({reducedMotion:'no-preference'});
+      await page.locator('main').evaluate(el=>el.style.height='450px');
+      const input=page.locator('.av-editor textarea');
+      async function walk(key, count, line) {
+        for (let i=0;i<count;i++) await page.keyboard.down(key);
+        await page.keyboard.up(key);
+        assert.equal(await input.evaluate(el=>el.value.slice(0,el.selectionEnd).split('\n').length),line);
+        const caret=await page.locator('.av-caret').boundingBox();
+        const box=await input.boundingBox();
+        assert.ok(caret && caret.y>=box.y && caret.y+caret.height<=box.y+box.height);
+        assert.ok(await page.locator('.selected').evaluate(el=>{
+          const box=el.closest('.viewport').getBoundingClientRect();const r=el.getBoundingClientRect();
+          return r.bottom>box.top && r.top<box.bottom;
+        }));
+      }
+      await page.keyboard.press('Home');
+      await walk('ArrowDown',30,66);
+      await walk('ArrowUp',30,36);
       await click("Граф");
+      await page.locator('.av-gutter [data-line="35"]').click();
+      await walk("ArrowDown",30,66);
+      await walk("ArrowUp",30,36);
       assert.ok(await visible());
     }
     await page.evaluate(() => window.dispose());

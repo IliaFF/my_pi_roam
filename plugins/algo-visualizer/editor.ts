@@ -48,7 +48,7 @@ function lowerBound(length: number, before: (index: number) => boolean): number 
   return lo;
 }
 
-export function createEditor(container: HTMLElement, onSelect: (line: number, character: number) => void) {
+export function createEditor(container: HTMLElement, onSelect: (line: number, character: number, keyboard: boolean) => void) {
   const doc = container.ownerDocument;
   const root = doc.createElement("div");
   root.className = "av-editor";
@@ -88,18 +88,22 @@ export function createEditor(container: HTMLElement, onSelect: (line: number, ch
   function cursor() {
     return input.selectionDirection === "backward" ? input.selectionStart : input.selectionEnd;
   }
-  function select() {
+  let preferredColumn: number | undefined;
+  function select(keyboard = false) {
+    if (!keyboard) preferredColumn = undefined;
     const at = cursor();
     const line = lineAt(at);
     paint();
-    onSelect(line, at - offsets[line]!);
+    onSelect(line, at - offsets[line]!, keyboard);
   }
-  input.addEventListener("click", select);
+  input.addEventListener("click", () => select());
   input.addEventListener("focus", paint);
   // Readonly textareas scroll instead of moving a caret in some browsers.
   input.addEventListener("keydown", e => {
     if (e.altKey || !/^(Arrow(Left|Right|Up|Down)|Home|End|PageUp|PageDown)$/.test(e.key)) return;
     e.preventDefault();
+    e.stopPropagation();
+    if (!/Up|Down/.test(e.key)) preferredColumn = undefined;
     const at = cursor(), line = lineAt(at);
     const anchor = input.selectionDirection === "backward" ? input.selectionEnd : input.selectionStart;
     const forward = /Right|Down|End/.test(e.key);
@@ -113,18 +117,27 @@ export function createEditor(container: HTMLElement, onSelect: (line: number, ch
     } else {
       const jump = e.key.startsWith("Page") ? Math.max(1, Math.floor(input.clientHeight / height) - 1) : 1;
       const target = Math.max(0, Math.min(offsets.length - 1, line + step * jump));
-      next = offset({ line: target, character: at - offsets[line]! });
+      preferredColumn ??= at - offsets[line]!;
+      next = offset({ line: target, character: preferredColumn });
     }
     if (/[\uDC00-\uDFFF]/.test(text.charAt(next))) next += step;
     next = Math.max(0, Math.min(text.length, next));
     if (e.shiftKey) input.setSelectionRange(Math.min(anchor, next), Math.max(anchor, next), next < anchor ? "backward" : "forward");
     else input.setSelectionRange(next, next);
-    const y = lineAt(next) * height + inset;
-    if (y < input.scrollTop) input.scrollTop = y - inset;
-    else if (y + height > input.scrollTop + input.clientHeight) input.scrollTop = y + height + inset - input.clientHeight;
-    select();
-    revealX(".av-caret");
+    select(true);
+    followCaret();
   });
+  // Keep context on both sides of the caret even during key repeat.
+  function followCaret() {
+    const y = lineAt(cursor()) * height + inset;
+    const room = input.clientHeight;
+    const margin = Math.min(4 * height, Math.max(0, (room - height) / 3));
+    const top = input.scrollTop;
+    if (y < top + margin) input.scrollTop = y - margin;
+    else if (y + height > top + room - margin) input.scrollTop = y + height + margin - room;
+    if (input.scrollTop !== top) paint();
+    revealX('.av-caret');
+  }
   gutter.addEventListener("click", e => {
     const line = Number((e.target as HTMLElement).dataset.line);
     if (offsets[line] === undefined) return;
@@ -132,6 +145,7 @@ export function createEditor(container: HTMLElement, onSelect: (line: number, ch
     input.focus({ preventScroll: true });
     input.setSelectionRange(offsets[line]! + column, offsets[line]! + column);
     select();
+    followCaret();
   });
   gutter.addEventListener("wheel", e => {
     if (e.ctrlKey) return;
@@ -209,7 +223,9 @@ export function createEditor(container: HTMLElement, onSelect: (line: number, ch
     if (mark) {
       const x = mark.getBoundingClientRect().left - mirror.getBoundingClientRect().left;
       if (x < inset || x + mark.offsetWidth + inset > input.clientWidth) {
-        input.scrollLeft += x - inset;
+        let target = inset;
+        if (selector === ".av-caret") target = input.clientWidth * (x < inset ? 1/3 : 2/3);
+        input.scrollLeft += x - target;
         paint();
       }
     }
@@ -240,6 +256,10 @@ export function createEditor(container: HTMLElement, onSelect: (line: number, ch
         first = binding.start.line;
         // Half-open ranges ending at column zero exclude that line.
         last = lineAt(Math.max(start, end - 1));
+      }
+      if (scroll) {
+        preferredColumn = undefined;
+        if (first >= 0) input.setSelectionRange(start, start);
       }
       pendingReveal = scroll && first >= 0;
       update();
