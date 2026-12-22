@@ -4,6 +4,7 @@ import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
 import { type ConversationView, useHeld } from "@earendil-works/pi-roam/v1/web";
 import { composerPart, type ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useState } from "react";
+import styles from "./badge.module.css";
 import { Meter, type Reading } from "./meter.ts";
 
 const NO_READ = [] as const;
@@ -56,7 +57,7 @@ function Badge(params: { session: SessionId; conversation: ConversationKey }) {
   const title = reading.mode === "done"
     ? (ru ? "Токены по отчёту провайдера / полное время запроса" : "Provider-reported output tokens / full request duration")
     : (ru ? "Оценка скорости по потоку текста за последнюю секунду" : "Estimated streaming speed over the last second");
-  return <span data-token-speed="" style={{ fontSize: "0.75rem", opacity: 0.8, fontVariantNumeric: "tabular-nums" }}
+  return <span className={styles.badge} data-token-speed="" style={{ fontSize: "0.75rem", opacity: 0.8, fontVariantNumeric: "tabular-nums" }}
     title={`${title}. ${ru ? "TTFT — время до первого фрагмента, замеченного этой вкладкой." : "TTFT is time to the first content observed by this tab."}`}>
     ⚡ {speed}{ttft}
   </span>;

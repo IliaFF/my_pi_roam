@@ -1,0 +1,4 @@
+:global([data-composer-below]):has(.badge) {
+  justify-content: flex-end;
+  text-align: end;
+}

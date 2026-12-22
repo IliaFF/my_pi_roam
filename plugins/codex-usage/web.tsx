@@ -5,6 +5,7 @@ import type { ConversationKey } from "@earendil-works/pi-roam/v1/harness";
 import { useHeld, useThings, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { composerPart, type ComposerButtonProps } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useState } from "react";
+import styles from "./badge.module.css";
 import { type Snapshot, Usage } from "./contract.ts";
 
 const CODEX = builtInKindOf("openai-codex")!;
@@ -66,7 +67,7 @@ function Badge({ session, conversation, provider }: { session: SessionId; conver
   if (load === undefined || snapshot === undefined || snapshot.kind === "inactive") return null;
   const ru = /^ru\b/i.test(document.documentElement.lang || navigator.language);
   if (snapshot.kind === "unavailable") {
-    return <span style={style}>{ru ? "Codex: квота недоступна" : "Codex: quota unavailable"}</span>;
+    return <span className={styles.badge} style={style}>{ru ? "Codex: квота недоступна" : "Codex: quota unavailable"}</span>;
   }
   const now = Date.now();
   const labels = ru ? { short: "5 ч", week: "нед.", spark: "Spark" } : { short: "5h", week: "week", spark: "Spark" };
@@ -75,7 +76,7 @@ function Badge({ session, conversation, provider }: { session: SessionId; conver
   const detail = snapshot.windows.map(({ kind, remaining, resetAt }) =>
     `${labels[kind]}: ${ru ? "осталось" : "left"} ${remaining}%${resetAt === null ? "" :
       `, ${ru ? "сброс" : "resets"}: ${new Date(resetAt).toLocaleString()}`}`);
-  return <span style={style} title={detail.join(" · ")} aria-label={`Codex — ${detail.join(" · ")}`}>
+  return <span className={styles.badge} style={style} title={detail.join(" · ")} aria-label={`Codex — ${detail.join(" · ")}`}>
     Codex · {short.join(" · ")}
   </span>;
 }
