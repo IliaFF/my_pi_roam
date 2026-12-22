@@ -1,0 +1,172 @@
+diff --git a/plugins/providers/cache-warming.ts b/plugins/providers/cache-warming.ts
+index f022172..c88f143 100644
+--- a/plugins/providers/cache-warming.ts
++++ b/plugins/providers/cache-warming.ts
+@@ -44,8 +44,10 @@ import {
+ 	type Models,
+ 	recordUsage,
+ 	type SimpleStreamOptions,
++	type StreamOptions,
+ } from "@earendil-works/pi-roam/v1/worker";
+ import { topLevel } from "@earendil-works/pi-roam/v1/worker/harness";
++import { ownerOf, Route, routedPayload, routeOf } from "./conversation-route.ts";
+ import type { ProviderId } from "./contract.ts";
+ 
+ /**
+@@ -65,7 +67,7 @@ export type SentRequest = {
+ };
+ 
+ /** What a bound request was sent to, once its auth was bound (`at`: the definition's revision and the address). */
+-export type RequestBinding = { at?: BoundAt };
++export type RequestBinding = { at?: BoundAt; route?: string | null };
+ 
+ /** A bound request's definition revision and the address it went to. */
+ export type BoundAt = { readonly revision: string; readonly destination: string };
+@@ -190,6 +192,29 @@ export class CacheWarming {
+ 		);
+ 	}
+ 
++	/** Reinstall routing after auth on every send, including replays (which discard the original onPayload). */
++	route(provider: ProviderId, model: string, options: StreamOptions, binding: RequestBinding): StreamOptions {
++		const harness = this.#host.harness();
++		const sessionId = options.sessionId;
++		if (!harness || !sessionId) throw new Error("OpenRouter: conversation unavailable");
++		const replay = options.signal && this.#refreshing.get(options.signal);
++		return { ...options, onPayload: async (payload, sent) => {
++			const id = await ownerOf(harness, sessionId);
++			const tag = await routeOf(harness, id, provider, model);
++			const body = (await options.onPayload?.(payload, sent)) ?? payload;
++			if (options.onPayload && tag !== await routeOf(harness, id, provider, model))
++				throw new Error("OpenRouter: route changed during request preparation");
++			if (replay && (!this.#current(replay) || replay.conversationId !== id || replay.request.binding?.route !== tag))
++				throw new Error("OpenRouter: obsolete cache refresh");
++			options.signal?.throwIfAborted();
++			binding.route = tag;
++			if (tag === null) return body;
++			if (sent.api !== "openai-completions" || !/^https:\/\/(?:(?:us|eu)\.)?openrouter\.ai(?::443)?\/api\/v1\/?$/i.test(sent.baseUrl))
++				throw new Error("OpenRouter: pinned model destination changed");
++			return routedPayload(body, model, tag);
++		} };
++	}
++
+ 	/**
+ 	 * Remembers `request` by `stream`'s response: told before Durable reads the response, so its hook finds it. Kept
+ 	 * without the request's own signal, telemetry and payload hook (a host whose payload hooks rewrite the request gets
+@@ -267,6 +292,21 @@ export class CacheWarming {
+ 		};
+ 		this.#runs.set(conversationId, run);
+ 		this.#host.busy(1);
++		if (request.binding?.route !== undefined) {
++			// Also observe creation of the first pin, when there is no route document yet.
++			const subscription = harness.observeCommits({
++				advance: ({ changes }) => {
++					if (changes.some((c) => c.type === "document" && c.conversationId === conversationId &&
++						c.record.kind === Route.definition.kind)) this.#stop(run);
++				},
++				end: () => this.#stop(run),
++			});
++			run.controller.signal.addEventListener("abort", () => subscription.detach(), { once: true });
++			// The user may have changed the pin while the original answer streamed.
++			void routeOf(harness, conversationId, request.provider, request.model.id).then((tag) => {
++				if (tag !== request.binding?.route) this.#stop(run);
++			}, () => this.#stop(run));
++		}
+ 		this.#arm(run);
+ 	}
+ 
+diff --git a/plugins/providers/conversation-route.ts b/plugins/providers/conversation-route.ts
+new file mode 100644
+index 0000000..34d09bb
+--- /dev/null
++++ b/plugins/providers/conversation-route.ts
+@@ -0,0 +1,46 @@
++// Local OpenRouter Providers v1. The provider session belongs to one conversation, including
++// compaction retries and cache replays. Resolve it from durable state, not the focused tab.
++import { BACKGROUND_CONTEXT } from "@earendil-works/pi-roam/v1";
++import { type ConversationId, type Cursor, defineDoc, type Harness, ProviderDoc } from "@earendil-works/pi-roam/v1/worker";
++
++type Pin = { provider: string; model: string; tag: string };
++export const Route = defineDoc<{ pin: Pin | null }>({
++	kind: "local.openrouter-providers.route", scope: "conversation", version: 1,
++	history: "latest", fork: "initial", initial: () => ({ pin: null }), checkpointWhen: () => true,
++});
++
++const owners = new WeakMap<Harness, Map<string, ConversationId>>();
++export async function ownerOf(harness: Harness, sessionId: string): Promise<ConversationId> {
++	let known = owners.get(harness);
++	if (!known) owners.set(harness, known = new Map());
++	const hit = known.get(sessionId);
++	if (hit !== undefined) return hit;
++	// Only cold identities need a scan. No document is created by a lookup.
++	let cursor: Cursor | undefined;
++	do {
++		const page = await harness.commit((tx) => tx.scanConversations({ order: "descending" }, 64, cursor), BACKGROUND_CONTEXT);
++		for (const { id } of page.items) {
++			const state = await harness.snapshot(ProviderDoc, id, BACKGROUND_CONTEXT);
++			if (state) known.set(state.sessionId, id);
++			if (state?.sessionId === sessionId) return id;
++		}
++		cursor = page.next;
++	} while (cursor);
++	throw new Error("OpenRouter: cannot identify the requesting conversation");
++}
++
++export async function routeOf(harness: Harness, id: ConversationId, provider: string, model: string) {
++	const pin = (await harness.snapshot(Route, id, BACKGROUND_CONTEXT))?.pin;
++	return pin && pin.provider === provider && pin.model === model ? pin.tag : null;
++}
++
++export function routedPayload(payload: unknown, model: string, tag: string) {
++	const body = payload as { model?: unknown; provider?: Record<string, unknown> };
++	if (body?.model !== model || !/^[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_.-]*)*$/i.test(tag))
++		throw new Error("OpenRouter: invalid pinned route or model mismatch");
++	const only = body.provider?.only;
++	if (only !== undefined && (!Array.isArray(only) || (only.length && !only.some((slug) =>
++		typeof slug === "string" && (slug === tag || (!slug.includes("/") && tag.startsWith(`${slug}/`)))))))
++		throw new Error("OpenRouter: pinned endpoint outside configured allowlist");
++	return { ...body, provider: { ...body.provider, order: [tag], only: [tag], allow_fallbacks: false } };
++}
+diff --git a/plugins/providers/held-provider.ts b/plugins/providers/held-provider.ts
+index a92f238..be91e7d 100644
+--- a/plugins/providers/held-provider.ts
++++ b/plugins/providers/held-provider.ts
+@@ -90,6 +90,7 @@ export type ProviderSource = {
+ 	/** pi-ai's request code of API `api`, for a model on an API its provider doesn't stream (made once). */
+ 	readonly streams: (api: Api) => ProviderStreams;
+ 	/** Told each request `streamSimple` sends, with its stream. */
++	readonly route: (provider: ProviderId, model: string, options: StreamOptions, binding: RequestBinding) => StreamOptions;
+ 	readonly sent: (stream: AssistantMessageEventStream, request: SentRequest) => void;
+ 	/**
+ 	 * Whether a request with `signal`, of `model` as the provider defines it now (bound to `bound`, for a bound one), may
+@@ -100,7 +101,7 @@ export type ProviderSource = {
+ };
+ 
+ /** The source's two calls about a request's warming (`ProviderSource`'s `sent` and `dispatchable`). */
+-export type RequestWarming = Pick<ProviderSource, "sent" | "dispatchable">;
++export type RequestWarming = Pick<ProviderSource, "sent" | "dispatchable" | "route">;
+ 
+ /** The request code a request runs through: its model and options as sent. */
+ type Run = (
+@@ -191,7 +192,9 @@ export function heldProvider(held: InterfaceHeld<typeof ModelProvider>, source:
+ 				binding.at = at;
+ 				const code = apisOf(provider).has(chat.api) ? provider : source.streams(chat.api);
+ 				const sent = { ...chat, baseUrl: at.destination, provider: provider.id };
+-				const authed = withAuth(options, defined, auth);
++				const authorized = withAuth(options, defined, auth);
++				const authed = provider.id === "openrouter" && authorized.sessionId
++					? source.route(thing, chat.id, authorized, binding) : authorized;
+ 				const secrets = secretsOf(authed);
+ 				return withoutSecrets(run(code, sent, authed), secrets);
+ 			},
+diff --git a/plugins/providers/models-in-use.ts b/plugins/providers/models-in-use.ts
+index f9539fa..5834d1f 100644
+--- a/plugins/providers/models-in-use.ts
++++ b/plugins/providers/models-in-use.ts
+@@ -206,6 +206,7 @@ export class ModelsInUse {
+ 			redefined: (thing, model, revision, signal) => this.#redefined(thing, model as ModelId, revision, signal),
+ 			code: (kind) => this.#load(kind),
+ 			streams: (api) => this.#streams.of(api),
++			route: (provider, model, options, binding) => this.#warming.route(provider, model, options, binding),
+ 			sent: (stream, request) => this.#warming.sent(stream, request),
+ 			dispatchable: (signal, model, bound) => this.#warming.dispatchable(signal, model, bound),
+ 		});

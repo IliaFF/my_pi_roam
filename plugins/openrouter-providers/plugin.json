@@ -1,0 +1,8 @@
+{
+  "$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+  "name": "local.openrouter-providers",
+  "version": "0.1.0",
+  "title": "OpenRouter Providers",
+  "description": "Compare OpenRouter endpoints and pin one for a conversation.",
+  "requires": ["pi.harness", "pi.providers", "pi.sessions", "pi.transcript"]
+}

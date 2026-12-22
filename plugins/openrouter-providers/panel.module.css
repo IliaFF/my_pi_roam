@@ -1,0 +1,7 @@
+.body { display: grid; gap: .75rem; padding: 1rem; }
+.body p { margin: 0; }
+.controls { display: flex; flex-wrap: wrap; align-items: center; gap: .65rem; }
+.scroll { max-width: 100%; overflow: auto; }
+.table { width: 100%; border-collapse: collapse; font-size: .85em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.table td, .table th { padding: .38rem .5rem; border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent); text-align: left; }
+.table tbody th { font-weight: normal; }
