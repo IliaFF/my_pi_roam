@@ -1,0 +1,23 @@
+.panel { overflow:auto; height:100%; min-height:0; box-sizing:border-box; padding:12px; font-size:13px; overflow-wrap:anywhere; }
+.panel header,.line { display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:6px; }
+.panel header { margin-bottom:12px; }
+.panel header select { flex:1; min-width:90px; }
+.panel article,.panel fieldset { margin:0 0 10px; min-width:0; border:1px solid color-mix(in srgb,currentColor 16%,transparent); border-radius:12px; padding:0; }
+.panel fieldset,.details { display:grid; gap:10px; padding:12px; grid-template-columns:minmax(0,1fr); }
+.panel button,.panel input,.panel textarea,.panel select { border:1px solid color-mix(in srgb,currentColor 20%,transparent); border-radius:7px; color:inherit; background:transparent; padding:6px 9px; font:inherit; max-width:100%; box-sizing:border-box; }
+.panel button,.panel select { cursor:pointer; }
+.panel option { color:CanvasText; background:Canvas; }
+.panel button:hover { background:color-mix(in srgb,currentColor 8%,transparent); }
+.panel button:disabled { opacity:.5; cursor:default; }
+.panel .primary, .panel .primary:hover { color:white; background:#167663; }
+.panel small { opacity:.72; font-size:11px; }
+.panel input:not([type=checkbox]),.panel textarea,.panel label select {display:block;width:100%;margin-top:5px;}
+.panel textarea,.panel pre { font:12px/1.5 monospace; }
+.panel pre { white-space:pre-wrap; overflow:auto; max-height:260px; background:color-mix(in srgb,currentColor 6%, transparent); margin:0; border-radius:7px; padding:8px; user-select:text; }
+.panel .summary { border:none; display:grid; text-align:start; width:100%; padding:12px; gap:7px;grid-template-columns:minmax(0,1fr); }
+.details header,.panel fieldset header {margin:0;}
+.line span::before { content:""; display:inline-block; width:7px; height:7px; margin-right:6px; border-radius:50%; background:#969696; }
+.line [data-state=running]::before {background:#5599ed;}
+.line [data-state=completed]::before {background:#33ae80;}
+.line [data-state=failed]::before,.line [data-state=lost]::before {background:#d26752;}
+.line [data-state=reconnecting]::before {background:#c99035;}

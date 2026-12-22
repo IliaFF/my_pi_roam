@@ -1,0 +1,5 @@
+{
+  "name": "local.computejobs", "version": "0.1.0", "title": "Compute Jobs",
+  "description": "Background jobs on session machines with status, output and optional agent follow-up.",
+  "requires": ["pi.environments", "pi.sessions", "pi.transcript"]
+}
