@@ -1,0 +1,7 @@
+{
+  "name": "local.watchdogs",
+  "title": "Watchdogs",
+  "version": "0.1.0",
+  "description": "Bounded timers, UTC schedules and local event signals that wake their own session.",
+  "requires": ["pi.harness", "pi.sessions", "pi.transcript"]
+}

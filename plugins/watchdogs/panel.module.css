@@ -1,0 +1,47 @@
+.panel {
+  overflow: auto;
+  height: 100%;
+  padding: 14px;
+  box-sizing: border-box;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.panel form,
+.panel article {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  padding-block: 14px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 18%, transparent);
+}
+.panel :is(button, input, textarea, select) {
+  min-height: 38px;
+  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 7px;
+  min-width: 0;
+}
+.panel option {
+  color: CanvasText;
+  background: Canvas;
+}
+.panel button {
+  cursor: pointer;
+}
+.panel form button {
+  background: #166358;
+  color: white;
+}
+.panel button:disabled {
+  opacity: 0.55;
+}
+.panel small {
+  opacity: 0.8;
+}
+.panel code {
+  user-select: text;
+  white-space: pre-wrap;
+}
