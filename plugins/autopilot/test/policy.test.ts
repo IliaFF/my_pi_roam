@@ -112,3 +112,17 @@ test("summary cannot replace a final answer or bridge a stop, reset or new input
   ] as Event[][])
     assert.equal(decide(first, scan(...history), 20000).phase, "paused");
 });
+
+test("allow step 500 and its report but no step 501", () => {
+  const step = decide({
+    ...first,
+    spec: { ...first.spec, limit: 500 },
+    turn: 499,
+    lastProgress: 499,
+  }, "match", 20000);
+  assert.equal(step.turn, 500);
+  const updated = report(step, {
+    ...checkpoint, kind: "progress", turn: 500,
+  }, 21000);
+  assert.equal(decide(updated, "match", 40000).phase, "limit");
+});

@@ -20,7 +20,7 @@ import {
   type SidePartProps,
 } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useState } from "react";
-import { ap, messages, Kind, names, type Mission, Pilot } from "./contract.ts";
+import { ap, messages, Kind, names, type Mission, MAX_TURNS, Pilot } from "./contract.ts";
 import styles from "./panel.module.css";
 const show = {
   id: ap.id("open"),
@@ -211,12 +211,12 @@ function Dashboard({ session }: Pick<SidePartProps<undefined>, "session">) {
             />
           </label>
           <label>
-            Запусков (1–50){" "}
+            Запусков (1–{MAX_TURNS}){" "}
             <input
               required
               type="number"
               min="1"
-              max="50"
+              max={MAX_TURNS}
               value={limit}
               onChange={(e) => cap(e.target.value)}
             />

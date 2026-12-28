@@ -50,15 +50,16 @@ export const messages = ap.messages({
     complete: "Завершение",
   },
 });
+export const MAX_TURNS = 500;
 export const Spec = obj({
   goal: str({ min: 1, max: 2500 }),
   minutes: int({ min: 1, max: 1440 }),
-  limit: int({ min: 1, max: 50 }),
+  limit: int({ min: 1, max: MAX_TURNS }),
 });
 const Id = str({ min: 1, max: 64 });
 export const Ref = {
   id: Id,
-  turn: int({ min: 1, max: 50 }),
+  turn: int({ min: 1, max: MAX_TURNS }),
   note: str({ min: 1, max: 1500 }),
 };
 export const Report = obj({
@@ -94,7 +95,7 @@ export const Control = obj({
   action: oneOf("pause", "cancel", "resume"),
 });
 export const Pilot = ap.remote("pilot", {
-  version: 1,
+  version: 2,
   params: { session: SessionId },
   hostAddress: () => Server(),
   admission: obj({}),

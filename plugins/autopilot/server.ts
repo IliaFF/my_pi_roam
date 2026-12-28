@@ -1,3 +1,4 @@
+import { MissionV1 } from "./history.ts";
 import {
   allow,
   BACKGROUND_CONTEXT as bg,
@@ -6,6 +7,7 @@ import {
   contribute,
   defineFacet,
   deny,
+  evolveTable,
   invalid,
   json,
   method,
@@ -51,13 +53,17 @@ import {
 const Switches = ap.thingValue(Kind, "switches", switchesValue(names));
 const RecordSchema = obj({ session: SessionId, person: PersonId, m: Mission });
 type Row = Static<typeof RecordSchema>;
-const History = ap.table("missions", {
+const RecordV1 = obj({ session: SessionId, person: PersonId, m: MissionV1 });
+const HistoryV1 = ap.table("missions", {
   version: 1,
-  columns: { session: SessionId, row: json(RecordSchema, { version: 1 }) },
+  columns: { session: SessionId, row: json(RecordV1, { version: 1 }) },
   key: ["session"],
 });
+const History = evolveTable(HistoryV1, (t) =>
+  t.json("row", json(RecordSchema, { version: 2, migrate: (old) => old as Row })),
+);
 const Engine = ap.local("engine", {
-  version: 1,
+  version: 2,
   params: {},
   members: {
     start: method(
