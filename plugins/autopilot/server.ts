@@ -37,6 +37,7 @@ import {
   Report,
   Control,
   Pilot,
+  TurnCheck,
 } from "./contract.ts";
 import {
   active,
@@ -126,8 +127,11 @@ export default defineFacet((host) => {
             const access = await until(a.answer, (v) => v !== undefined, ctx);
             if (!access?.ticks.includes("send"))
               throw Error("Permission revoked");
-            const agent = await ctx.get(SessionControl, { session });
-            const observation = await agent.answer({ entries: 1 }, ctx);
+            const check = await ctx.get(TurnCheck, { session });
+            const observation = await check.inspect(
+              { expected: m.phase === "ready" ? "" : label(m) },
+              ctx,
+            );
             const next = decide(m, observation, Date.now());
             if (next === m) return;
             // Reserve the step before sending. On ambiguous failures stop, never resend blindly.
@@ -137,6 +141,7 @@ export default defineFacet((host) => {
               await save({ ...row, m: limit(next) });
               return;
             }
+            const agent = await ctx.get(SessionControl, { session });
             await agent.send(
               {
                 author: { kind: "plugin", plugin: ap.name, name: label(next) },

@@ -5,6 +5,7 @@ import {
   oneOf,
   opt,
   Server,
+  Session,
   SessionId,
   type Static,
   str,
@@ -102,5 +103,19 @@ export const Pilot = ap.remote("pilot", {
     control: method(Control, Mission),
     report: method(Report, Mission),
     status: method(obj({}), Maybe),
+  },
+});
+
+// Only the verdict leaves the session worker, never the transcript.
+export const TurnCheck = ap.remote("turn-check", {
+  version: 1,
+  params: { session: SessionId },
+  hostAddress: ({ session }) => Session({ session }),
+  admission: obj({}),
+  methods: {
+    inspect: method(
+      obj({ expected: str({ max: 100 }) }),
+      oneOf("busy", "compacting", "match", "other"),
+    ),
   },
 });

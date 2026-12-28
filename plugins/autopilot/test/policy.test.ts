@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { decide, label, report } from "../policy.ts";
+import { decide, report } from "../policy.ts";
 import type { Mission } from "../contract.ts";
 const ready: Mission = {
   phase: "ready",
@@ -13,15 +13,10 @@ const ready: Mission = {
   lastProgress: 0,
   reason: "",
 };
-const idle = { state: "idle", answers: [] } as const;
-const working = { state: "working", answers: [] } as const;
+const idle = "other" as const;
+const working = "busy" as const;
 const answer = (m: Mission) =>
-  ({
-    state: "idle",
-    answers: [
-      { author: { kind: "plugin", plugin: "local.autopilot", name: label(m) } },
-    ],
-  }) as const;
+  m.turn > 0 ? ("match" as const) : ("other" as const);
 const first = decide(ready, idle, 0);
 const checkpoint = { id: first.id, turn: 1, note: "file checked" };
 test("no start over busy user, no duplicate while working", () => {
@@ -29,13 +24,8 @@ test("no start over busy user, no duplicate while working", () => {
   assert.equal(first.turn, 1);
   assert.equal(decide(first, working, 30000), first);
 });
-test("manual stop, error, unrelated answer or stale author cannot continue", () => {
-  for (const state of [
-    idle,
-    answer(ready),
-    { state: "idle" as const, answers: [{ author: { kind: "person" } }] },
-  ])
-    assert.equal(decide(first, state, 20000).phase, "paused");
+test("manual stop or no matching answer cannot continue", () => {
+  assert.equal(decide(first, idle, 20000).phase, "paused");
 });
 test("continue after checkpoint, then finish without a further turn", () => {
   const m = report(first, { ...checkpoint, kind: "progress" }, 1000);
@@ -84,4 +74,41 @@ test("time and step ceilings, stale reports", () => {
   assert.throws(() =>
     report(first, { ...checkpoint, id: "other", kind: "progress" }, 500),
   );
+});
+import { tailCheck, type Event } from "../tail.ts";
+function scan(...entries: Event[]) {
+  const check = tailCheck();
+  for (const e of entries) {
+    const result = check(e);
+    if (result) return result;
+  }
+  return "other" as const;
+}
+test("ongoing compaction defers, never consumes a turn or overrides deadline", () => {
+  for (const m of [ready, first]) {
+    assert.equal(decide(m, "compacting", 20000), m);
+    assert.equal(decide(m, "compacting", m.deadline).phase, "limit");
+  }
+});
+test("compaction before, after or around a final answer allows one next step", () => {
+  for (const history of [
+    ["summary", "final", "own"],
+    ["final", "summary", "own"],
+    ["summary", "final", "summary", ...Array(150).fill("other"), "own"],
+  ] as Event[][]) {
+    const next = decide(first, scan(...history), 20000);
+    assert.equal(next.phase, "running");
+    assert.equal(next.turn, 2);
+  }
+});
+test("summary cannot replace a final answer or bridge a stop, reset or new input", () => {
+  for (const history of [
+    ["summary", "own"],
+    ["summary", "other", "final", "own"],
+    ["summary", "foreign", "final", "own"],
+    ["final", "summary", "foreign", "own"],
+    ["final", "reset", "summary", "own"],
+    ["final", "summary", "final", "own"],
+  ] as Event[][])
+    assert.equal(decide(first, scan(...history), 20000).phase, "paused");
 });

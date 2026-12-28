@@ -1,4 +1,24 @@
 import {
+  allow,
+  constant,
+  deny,
+  AssistantEntry,
+  CompactionEntry,
+  ResetEntry,
+  until,
+} from "@earendil-works/pi-roam/v1";
+import {
+  conversationId,
+  inputAuthor,
+} from "@earendil-works/pi-roam/v1/harness";
+import { LiveDoc } from "@earendil-works/pi-roam/v1/worker";
+import {
+  SessionSettings,
+  SessionHarness,
+} from "@earendil-works/pi-roam/v1/worker/harness";
+import { tailCheck } from "./tail.ts";
+import { TurnCheck } from "./contract.ts";
+import {
   agentTool,
   contribute,
   defineFacet,
@@ -14,6 +34,66 @@ import {
 } from "@earendil-works/pi-roam/v1/worker/harness";
 import { Kind, names, Ref, Mission, Maybe, Pilot, ap } from "./contract.ts";
 export default defineFacet((host, self) => {
+  host.serve(
+    TurnCheck,
+    (_params, _principal, _admitted, part) => {
+      const harness = part.registry(SessionHarness),
+        settings = part.registry(SessionSettings);
+      return {
+        inspect: async ({ expected }, ctx) => {
+          const open = await until(harness, (v) => v !== undefined, ctx);
+          const known = await until(settings, (v) => v !== undefined, ctx);
+          if (!open || open.closing || !known?.known || known.ended)
+            throw Error("Session unavailable");
+          const id = conversationId(known.main);
+          return open.durable.commit(async (tx) => {
+            const live = await tx.doc(LiveDoc, id);
+            if (live?.run) return "busy" as const;
+            if (live?.compactions?.length) return "compacting" as const;
+            if (live?.runFailure || !expected) return "other" as const;
+            const check = tailCheck();
+            const query = { conversationId: id, order: "descending" } as const;
+            let page = await tx.scanEntries(query, 16);
+            for (;;) {
+              for (const entry of page.items) {
+                const author = inputAuthor(entry),
+                  msg = entry.model?.[0];
+                const verdict = check(
+                  CompactionEntry.is(entry)
+                    ? "summary"
+                    : ResetEntry.is(entry)
+                      ? "reset"
+                      : author
+                        ? author.kind === "plugin" &&
+                          author.plugin === ap.name &&
+                          author.name === expected
+                          ? "own"
+                          : "foreign"
+                        : msg?.role === "user"
+                          ? "foreign"
+                          : AssistantEntry.is(entry) &&
+                              msg?.role === "assistant" &&
+                              msg.stopReason === "stop" &&
+                              msg.content.some(
+                                (p) => p.type === "text" && p.text.trim(),
+                              )
+                            ? "final"
+                            : "other",
+                );
+                if (verdict) return verdict;
+              }
+              if (!page.next) return "other" as const;
+              page = await tx.scanEntries(query, 100, page.next);
+            }
+          }, ctx);
+        },
+      };
+    },
+    {
+      admit: (_, p) =>
+        constant(p.kind === "server" ? allow({}) : deny("Server only")),
+    },
+  );
   switchesTools(self, Kind, {
     description:
       "Autopilot: checkpoint only an active user-started mission. No autonomous initiation.",

@@ -36,27 +36,18 @@ export function report(m: Mission, r: Report, now: number): Mission {
       return { ...update, phase: r.kind };
   }
 }
-type Observation = {
-  state: "working" | "idle";
-  answers: readonly {
-    author: { kind: string; plugin?: string; name?: string } | null;
-  }[];
-};
-// Only the latest entry may release a continuation. A stopped/failed run has no final answer.
+type Observation = "busy" | "compacting" | "match" | "other";
+// A matching final answer is required even after a compaction.
 export function decide(m: Mission, o: Observation, now: number): Mission {
   if (!active(m)) return m;
   if (now >= m.deadline) return limit(m);
-  if (o.state === "working")
+  if (o === "compacting") return m;
+  if (o === "busy")
     return m.phase === "ready"
       ? pause(m, "Сессия занята. Продолжите после окончания текущего ответа.")
       : m;
   if (m.phase !== "ready") {
-    const author = o.answers.at(-1)?.author;
-    if (
-      author?.kind !== "plugin" ||
-      author.plugin !== "local.autopilot" ||
-      author.name !== label(m)
-    )
+    if (o !== "match")
       return pause(
         m,
         "Нет штатного ответа этого шага: остановка, ошибка или другой ввод",
