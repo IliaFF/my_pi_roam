@@ -1,0 +1,7 @@
+{
+  "name": "local.autopilot",
+  "version": "0.1.0",
+  "title": "Autopilot",
+  "description": "Opt-in bounded continuation after a session's normal final answer.",
+  "requires": ["pi.harness", "pi.sessions", "pi.transcript"]
+}
