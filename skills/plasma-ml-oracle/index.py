@@ -218,13 +218,208 @@ def write(name: str, content: str) -> None:
     Path(out.name).replace(OUT / name)
 
 
+# Jev was given each vocabulary label separately, never a project record.
+LEXICON = {
+    "transfer": {
+        "calibration": 0,
+        "channels": 0,
+        "data": 0,
+        "learning": 0,
+        "other": 0,
+        "physics": 0,
+        "transfer": 1,
+        "validation": 0,
+    },
+    "independent sources": {
+        "calibration": 0,
+        "channels": 0,
+        "data": 0.02,
+        "learning": 0,
+        "other": 0.01,
+        "physics": 0,
+        "transfer": 0.96,
+        "validation": 0.01,
+    },
+    "feature selection": {
+        "calibration": 0,
+        "channels": 0.93,
+        "data": 0,
+        "learning": 0.05,
+        "other": 0.02,
+        "physics": 0,
+        "transfer": 0,
+        "validation": 0,
+    },
+    "optical channels": {
+        "calibration": 0,
+        "channels": 0.99,
+        "data": 0,
+        "learning": 0,
+        "other": 0.01,
+        "physics": 0,
+        "transfer": 0,
+        "validation": 0,
+    },
+    "line ratios": {
+        "calibration": 0,
+        "channels": 0.08,
+        "data": 0,
+        "learning": 0,
+        "other": 0,
+        "physics": 0.92,
+        "transfer": 0,
+        "validation": 0,
+    },
+    "physical constraints": {
+        "calibration": 0,
+        "channels": 0,
+        "data": 0,
+        "learning": 0,
+        "other": 0.02,
+        "physics": 0.98,
+        "transfer": 0,
+        "validation": 0,
+    },
+    "actinometry": {
+        "calibration": 0,
+        "channels": 0,
+        "data": 0,
+        "learning": 0,
+        "other": 0,
+        "physics": 1,
+        "transfer": 0,
+        "validation": 0,
+    },
+    "probe reference": {
+        "calibration": 0.13,
+        "channels": 0,
+        "data": 0.76,
+        "learning": 0,
+        "other": 0.11,
+        "physics": 0,
+        "transfer": 0,
+        "validation": 0,
+    },
+    "calibration": {
+        "calibration": 1,
+        "channels": 0,
+        "data": 0,
+        "learning": 0,
+        "other": 0,
+        "physics": 0,
+        "transfer": 0,
+        "validation": 0,
+    },
+    "background": {
+        "calibration": 0.99,
+        "channels": 0,
+        "data": 0,
+        "learning": 0,
+        "other": 0.01,
+        "physics": 0,
+        "transfer": 0,
+        "validation": 0,
+    },
+    "uncertainty": {
+        "calibration": 0.99,
+        "channels": 0,
+        "data": 0,
+        "learning": 0,
+        "other": 0.01,
+        "physics": 0,
+        "transfer": 0,
+        "validation": 0,
+    },
+    "neural model": {
+        "calibration": 0,
+        "channels": 0,
+        "data": 0,
+        "learning": 0.99,
+        "other": 0.01,
+        "physics": 0,
+        "transfer": 0,
+        "validation": 0,
+    },
+    "estimator": {
+        "calibration": 0,
+        "channels": 0,
+        "data": 0,
+        "learning": 1,
+        "other": 0,
+        "physics": 0,
+        "transfer": 0,
+        "validation": 0,
+    },
+    "validation split": {
+        "calibration": 0,
+        "channels": 0,
+        "data": 0,
+        "learning": 0,
+        "other": 0,
+        "physics": 0,
+        "transfer": 0,
+        "validation": 1,
+    },
+    "robustness": {
+        "calibration": 0,
+        "channels": 0,
+        "data": 0,
+        "learning": 0,
+        "other": 0.01,
+        "physics": 0,
+        "transfer": 0,
+        "validation": 0.99,
+    },
+    "error audit": {
+        "calibration": 0,
+        "channels": 0,
+        "data": 0,
+        "learning": 0,
+        "other": 0,
+        "physics": 0,
+        "transfer": 0,
+        "validation": 1,
+    },
+    "data preparation": {
+        "calibration": 0.02,
+        "channels": 0,
+        "data": 0.5,
+        "learning": 0,
+        "other": 0.48,
+        "physics": 0,
+        "transfer": 0,
+        "validation": 0,
+    },
+}
+
+
+def route(state: dict) -> tuple[str, float]:
+    """Rank topics locally by title-weighted votes, not a probability of success."""
+    scores = collections.Counter()
+    title = set(state["title_concepts"])
+    for key in sorted(title | set(state["context_concepts"])):
+        weight = 3 if key in title else 1
+        for topic, value in LEXICON[key].items():
+            scores[topic] += weight * value
+    if not scores:
+        return "unresolved", 0.0
+    topic, score = scores.most_common(1)[0]
+    return topic, round(score / sum(scores.values()), 3)
+
+
 def publish(rows: list[dict], stats: dict, labels: dict) -> None:
     """Map related claims by question and target, with evidence and uncertainty."""
     groups = collections.defaultdict(list)
     compact = []
+    routes = collections.Counter()
     for row in rows:
-        label, confidence = labels.get(row["key"], ("other", 0))
-        topic = label if confidence >= 0.55 else "unresolved"
+        if row["key"] in labels:
+            label, confidence = labels[row["key"]]
+            topic = label if confidence >= 0.55 else "unresolved"
+        else:
+            label, confidence = route(row["state"])
+            topic = label if confidence >= 0.4 else "unresolved"
+        routes[topic] += 1
         target = "+".join(row["targets"]) or "unspecified"
         protocol = "+".join(row["protocols"]) or "unknown"
         groups[topic, target, protocol].append(row)
@@ -242,12 +437,17 @@ def publish(rows: list[dict], stats: dict, labels: dict) -> None:
                 row["signals"],
             ]
         )
-    stats["classified"] = sum(r["key"] in labels for r in rows)
+    stats["classified"] = len(rows) - routes["unresolved"]
+    stats["topics"] = dict(routes)
+    stats["policy"] = "local weighted Jev vocabulary; per-descriptor overrides optional"
+    stats["model"] = MODEL
+    stats["pending_overrides"] = stats.pop("pending", 0)
     stats["groups"] = len(groups)
     lines = [
         "# Plasma ML · карта исследовательских вопросов",
         "",
         encode(stats),
+        "Jev: размечен только словарь методов. Темы — локальная группировка, не подтверждение гипотезы. unresolved: недостаточно признаков или голоса разделились. Протоколы и цели извлечены эвристически.",
         "",
         "Навигация по свидетельствам, не реестр статуса. Только TODO.md определяет статус. Одно исследование может иметь несколько документов. Фрагменты требуют проверки в оригинале.",
     ]

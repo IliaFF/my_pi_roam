@@ -44,3 +44,16 @@ class IndexTest(unittest.TestCase):
         Path("TODO.md").write_text("")
         self.assertNotEqual(stats["revision"], index.scan()[1]["revision"])
         self.assertTrue(all("bad.md" not in row["path"] for row in rows))
+
+    def test_lexicon(self):
+        self.assertEqual(set(index.LEXICON), set(index.VOCAB))
+        self.assertEqual(
+            index.route({"title_concepts": [], "context_concepts": []}),
+            ("unresolved", 0.0),
+        )
+        self.assertEqual(
+            index.route(
+                {"title_concepts": ["transfer"], "context_concepts": ["error audit"]}
+            )[0],
+            "transfer",
+        )
