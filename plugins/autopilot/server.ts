@@ -1,6 +1,8 @@
 import { MissionV1 } from "./history.ts";
 import {
   allow,
+  str,
+  opt,
   BACKGROUND_CONTEXT as bg,
   callerKeyOf,
   constant,
@@ -40,6 +42,7 @@ import {
   Control,
   Pilot,
   TurnCheck,
+  OracleBook,
 } from "./contract.ts";
 import {
   active,
@@ -60,10 +63,19 @@ const HistoryV1 = ap.table("missions", {
   key: ["session"],
 });
 const History = evolveTable(HistoryV1, (t) =>
-  t.json("row", json(RecordSchema, { version: 2, migrate: (old) => old as Row })),
+  t.json(
+    "row",
+    json(RecordSchema, { version: 2, migrate: (old) => old as Row }),
+  ),
 );
+import { brief, plasmaGoal, remember } from "./oracle.ts";
+const Books = ap.table("oracle-books", {
+  version: 1,
+  columns: { session: SessionId, book: json(OracleBook, { version: 1 }) },
+  key: ["session"],
+});
 const Engine = ap.local("engine", {
-  version: 2,
+  version: 3,
   params: {},
   members: {
     start: method(
@@ -71,6 +83,14 @@ const Engine = ap.local("engine", {
       Mission,
     ),
     status: method(obj({ session: SessionId }), Maybe),
+    oracle: method(
+      obj({ session: SessionId, query: opt(str({ max: 300 })) }),
+      str(),
+    ),
+    connect: method(
+      obj({ session: SessionId, person: PersonId, id: str() }),
+      str(),
+    ),
     control: method(
       obj({ session: SessionId, person: PersonId, input: Control }),
       Mission,
@@ -86,16 +106,20 @@ export default defineFacet((host) => {
   host.serve(Engine, (_params, self) => {
     const runtime = self.registry(ServerRuntime),
       table = self.table(History),
+      bookTable = self.table(Books),
+      books = new Map<SessionId, Static<typeof OracleBook>>(),
       rows = new Map<SessionId, Row>(),
       busy = new Set<SessionId>();
     let running = false;
-    async function save(row: Row) {
+    async function save(row: Row, book?: Static<typeof OracleBook>) {
       if (!running) fail("Autopilot not ready");
       await self.tx(async (tx) => {
         tx.put(table, { session: row.session, row });
+        if (book) tx.put(bookTable, { session: row.session, book });
         return null;
       }, bg);
       rows.set(row.session, row);
+      if (book) books.set(row.session, book);
       return row.m;
     }
     async function change(
@@ -141,7 +165,19 @@ export default defineFacet((host) => {
             const next = decide(m, observation, Date.now());
             if (next === m) return;
             // Reserve the step before sending. On ambiguous failures stop, never resend blindly.
-            await save({ ...row, m: next });
+            const previous = books.get(session);
+            let book = previous?.mission === m.id ? previous : undefined;
+            if (
+              next.turn !== m.turn &&
+              !book &&
+              (plasmaGoal(m.spec.goal) || (await check.plasma({}, ctx)))
+            ) {
+              book = {
+                mission: m.id,
+                entries: m.note ? [{ turn: m.turn, note: m.note }] : [],
+              };
+            }
+            await save({ ...row, m: next }, book);
             if (next.turn === m.turn || !running) return;
             if (Date.now() >= m.deadline) {
               await save({ ...row, m: limit(next) });
@@ -152,7 +188,8 @@ export default defineFacet((host) => {
               {
                 author: { kind: "plugin", plugin: ap.name, name: label(next) },
                 requestId: `pilot-${next.id}-${next.turn}`,
-                text: prompt(next),
+                text:
+                  prompt(next) + (book ? "\n" + brief(next, book.entries) : ""),
                 whenBusy: "followUp",
               },
               ctx,
@@ -176,6 +213,9 @@ export default defineFacet((host) => {
     self.onLive(async (ctx) => {
       const all = await self.tx(async (tx) => {
         const loaded: Row[] = [];
+        books.clear();
+        for await (const r of tx.rows(bookTable, query(Books)))
+          books.set(r.session, r.book);
         for await (const r of tx.rows(table, query(History)))
           loaded.push(r.row);
         return loaded;
@@ -198,6 +238,26 @@ export default defineFacet((host) => {
     });
     return {
       status: async ({ session }) => rows.get(session)?.m ?? null,
+      connect: async ({ session, person, id }) => {
+        const m = await change(session, async (row) => {
+          if (!row || row.person !== person || row.m.id !== id)
+            fail("Only the mission owner can connect the Oracle");
+          const m = row.m;
+          if (!active(m) && m.phase !== "paused" && m.phase !== "blocked")
+            fail("Mission ended");
+          if (books.get(session)?.mission === id) return m;
+          return save(row, {
+            mission: id,
+            entries: m.note ? [{ turn: m.turn, note: m.note }] : [],
+          });
+        });
+        return brief(m, books.get(session)?.entries ?? []);
+      },
+      oracle: async ({ session, query }) => {
+        const m = rows.get(session)?.m,
+          book = books.get(session);
+        return m && book?.mission === m.id ? brief(m, book.entries, query) : "";
+      },
       start: ({ session, person, spec }) =>
         change(session, async (row) => {
           if (
@@ -262,7 +322,13 @@ export default defineFacet((host) => {
           } catch {
             fail("Not the active turn or invalid report");
           }
-          return save({ ...row, m });
+          const book = books.get(session);
+          return save(
+            { ...row, m },
+            book?.mission === m.id
+              ? { ...book, entries: remember(book.entries, r) }
+              : undefined,
+          );
         }),
     };
   });
@@ -273,6 +339,11 @@ export default defineFacet((host) => {
       const e = self.get(Engine, {});
       return {
         status: (_, ctx) => e.status({ session }, ctx),
+        oracle: (input, ctx) => e.oracle({ session, ...input }, ctx),
+        connect: ({ id }, ctx) =>
+          p.kind === "person"
+            ? e.connect({ session, person: p.person, id }, ctx)
+            : fail("Person only"),
         control: (input, ctx) =>
           p.kind === "person"
             ? e.control({ session, person: p.person, input }, ctx)

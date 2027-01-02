@@ -16,6 +16,9 @@ import {
   SessionSettings,
   SessionHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
+import { plasmaFolder } from "./oracle.ts";
+import { OracleQuery } from "./contract.ts";
+import { str } from "@earendil-works/pi-roam/v1";
 import { tailCheck } from "./tail.ts";
 import { TurnCheck } from "./contract.ts";
 import {
@@ -40,6 +43,13 @@ export default defineFacet((host, self) => {
       const harness = part.registry(SessionHarness),
         settings = part.registry(SessionSettings);
       return {
+        plasma: async (_, ctx) => {
+          const known = await until(settings, (v) => v !== undefined, ctx);
+          if (!known?.known || known.ended) return false;
+          const location =
+            harness.value?.locations.value[known.main] ?? known.location;
+          return plasmaFolder(location?.folder ?? "");
+        },
         inspect: async ({ expected }, ctx) => {
           const open = await until(harness, (v) => v !== undefined, ctx);
           const known = await until(settings, (v) => v !== undefined, ctx);
@@ -112,12 +122,18 @@ export default defineFacet((host, self) => {
     switchedTools(part, Kind, [
       defineTool({
         name: agentTool(Kind.name, "status"),
-        description: "Read this session’s current or last mission.",
-        parameters: obj({}),
-        structuredOutputSchema: obj({ mission: Maybe }),
+        description:
+          "Read current or last mission. For Plasma ML, optional query searches prior checkpoints of this mission. Check files before repeating work.",
+        parameters: OracleQuery,
+        structuredOutputSchema: obj({ mission: Maybe, oracle: str() }),
         replay: "safe",
-        execute: async (_, api, c) =>
+        execute: async (args, api, c) =>
           answered({
+            oracle: await chord(
+              async (ctx) =>
+                (await ctx.get(Pilot, { session })).oracle(args, ctx),
+              c,
+            ),
             mission: await chord(
               async (ctx) =>
                 (await ctx.get(Pilot, { session })).status({}, ctx),

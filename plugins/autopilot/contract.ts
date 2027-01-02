@@ -1,5 +1,7 @@
 import {
   int,
+  bool,
+  arr,
   method,
   obj,
   oneOf,
@@ -94,8 +96,13 @@ export const Control = obj({
   id: Id,
   action: oneOf("pause", "cancel", "resume"),
 });
+export const OracleQuery = obj({ query: opt(str({ max: 300 })) });
+export const OracleBook = obj({
+  mission: str(),
+  entries: arr(obj({ turn: int(), note: str() })),
+});
 export const Pilot = ap.remote("pilot", {
-  version: 2,
+  version: 3,
   params: { session: SessionId },
   hostAddress: () => Server(),
   admission: obj({}),
@@ -104,16 +111,19 @@ export const Pilot = ap.remote("pilot", {
     control: method(Control, Mission),
     report: method(Report, Mission),
     status: method(obj({}), Maybe),
+    oracle: method(OracleQuery, str()),
+    connect: method(obj({ id: Id }), str()),
   },
 });
 
 // Only the verdict leaves the session worker, never the transcript.
 export const TurnCheck = ap.remote("turn-check", {
-  version: 1,
+  version: 2,
   params: { session: SessionId },
   hostAddress: ({ session }) => Session({ session }),
   admission: obj({}),
   methods: {
+    plasma: method(obj({}), bool()),
     inspect: method(
       obj({ expected: str({ max: 100 }) }),
       oneOf("busy", "compacting", "match", "other"),

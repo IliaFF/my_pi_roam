@@ -20,7 +20,15 @@ import {
   type SidePartProps,
 } from "@earendil-works/pi-roam/v1/web/transcript";
 import { useEffect, useState } from "react";
-import { ap, messages, Kind, names, type Mission, MAX_TURNS, Pilot } from "./contract.ts";
+import {
+  ap,
+  messages,
+  Kind,
+  names,
+  type Mission,
+  MAX_TURNS,
+  Pilot,
+} from "./contract.ts";
 import styles from "./panel.module.css";
 const show = {
   id: ap.id("open"),
@@ -80,6 +88,8 @@ function Dashboard({ session }: Pick<SidePartProps<undefined>, "session">) {
   const [m, set] = useState<Mission | null>(),
     [rev, refresh] = useState(0),
     [goal, edit] = useState(""),
+    [plasma, enablePlasma] = useState(false),
+    [oracle, showOracle] = useState(""),
     [minutes, duration] = useState("30"),
     [limit, cap] = useState("5"),
     [error, fail] = useState(false);
@@ -98,7 +108,17 @@ function Dashboard({ session }: Pick<SidePartProps<undefined>, "session">) {
             BACKGROUND_CONTEXT,
           ),
         );
+        const summary = value
+          ? await api.oracle(
+              {},
+              withAbortSignal(
+                AbortSignal.any([ctrl.signal, AbortSignal.timeout(10000)]),
+                BACKGROUND_CONTEXT,
+              ),
+            )
+          : "";
         if (!ctrl.signal.aborted) {
+          showOracle(summary);
           set(value);
           fail(false);
         }
@@ -124,7 +144,10 @@ function Dashboard({ session }: Pick<SidePartProps<undefined>, "session">) {
       mode === "start"
         ? api.start(
             {
-              goal: goal.trim(),
+              goal:
+                (plasma && !/^\s*\[plasma[ _-]*ml\]/i.test(goal)
+                  ? "[Plasma ML] "
+                  : "") + goal.trim(),
               minutes: Number(minutes),
               limit: Number(limit),
             },
@@ -151,6 +174,26 @@ function Dashboard({ session }: Pick<SidePartProps<undefined>, "session">) {
             {labels[m.phase]} · {m.turn}/{m.spec.limit}
           </strong>
           <span style={{ whiteSpace: "pre-wrap" }}>{m.spec.goal}</span>
+          {!ended && !oracle && (
+            <button
+              disabled={action.pending}
+              onClick={async () => {
+                const r = await action.run((ctx) =>
+                  api.connect({ id: m.id }, ctx),
+                );
+                if (r.kind === "done") showOracle(r.value);
+                refresh((n) => n + 1);
+              }}
+            >
+              Подключить Oracle · Plasma ML
+            </button>
+          )}
+          {oracle && (
+            <details>
+              <summary>Research Oracle · Plasma ML</summary>
+              <small style={{ whiteSpace: "pre-wrap" }}>{oracle}</small>
+            </details>
+          )}
           <small>Лимит до {new Date(m.deadline).toLocaleString()}</small>
           {m.phase === "waiting" && (
             <small>
@@ -191,9 +234,21 @@ function Dashboard({ session }: Pick<SidePartProps<undefined>, "session">) {
           }}
         >
           <strong>Автономная задача</strong>
+          <label>
+            <input
+              type="checkbox"
+              checked={plasma}
+              onChange={(e) => enablePlasma(e.target.checked)}
+            />{" "}
+            Research Oracle · Plasma ML
+          </label>
+          <small>
+            В папке Plasma ML подключается автоматически. В других папках
+            отметьте вручную.
+          </small>
           <textarea
             required
-            maxLength={2500}
+            maxLength={plasma ? 2488 : 2500}
             rows={6}
             placeholder="Цель, ограничения и как проверить результат"
             value={goal}
