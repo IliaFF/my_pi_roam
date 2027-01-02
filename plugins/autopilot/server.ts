@@ -177,6 +177,12 @@ export default defineFacet((host) => {
                 entries: m.note ? [{ turn: m.turn, note: m.note }] : [],
               };
             }
+            const evidence =
+              book && next.turn !== m.turn
+                ? await check
+                    .evidence({ query: m.spec.goal + " " + m.note }, ctx)
+                    .catch(() => "Project unavailable. Check TODO.md manually.")
+                : "";
             await save({ ...row, m: next }, book);
             if (next.turn === m.turn || !running) return;
             if (Date.now() >= m.deadline) {
@@ -189,7 +195,10 @@ export default defineFacet((host) => {
                 author: { kind: "plugin", plugin: ap.name, name: label(next) },
                 requestId: `pilot-${next.id}-${next.turn}`,
                 text:
-                  prompt(next) + (book ? "\n" + brief(next, book.entries) : ""),
+                  prompt(next) +
+                  (book
+                    ? "\n" + brief(next, book.entries) + "\n" + evidence
+                    : ""),
                 whenBusy: "followUp",
               },
               ctx,

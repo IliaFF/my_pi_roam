@@ -2,7 +2,11 @@ import type { Mission, Report } from "./contract.ts";
 
 // A project name is a routing hint, never a filesystem permission.
 export function plasmaFolder(path: string) {
-  return path.split(/[\\/]/).some((part) => /^plasma[ _.-]*ml$/i.test(part));
+  return path
+    .split(/[\\/]/)
+    .some((part) =>
+      /^(?:plasma[ _.-]*ml|ml-plasma-parameter-prediction)$/i.test(part),
+    );
 }
 export function plasmaGoal(goal: string) {
   return /^\s*\[plasma[ _-]*ml\]/i.test(goal);

@@ -16,6 +16,8 @@ import {
   SessionSettings,
   SessionHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
+import { projectEvidence } from "./project.ts";
+import { withChordHost } from "@earendil-works/pi-roam/v1/worker";
 import { plasmaFolder } from "./oracle.ts";
 import { OracleQuery } from "./contract.ts";
 import { str } from "@earendil-works/pi-roam/v1";
@@ -40,9 +42,17 @@ export default defineFacet((host, self) => {
   host.serve(
     TurnCheck,
     (_params, _principal, _admitted, part) => {
-      const harness = part.registry(SessionHarness),
+      const runtime = part.registry(WorkerRuntime),
+        harness = part.registry(SessionHarness),
         settings = part.registry(SessionSettings);
       return {
+        evidence: ({ query }, ctx) =>
+          projectEvidence(
+            harness.value,
+            settings.value,
+            query,
+            withChordHost(runtime.value.host, ctx),
+          ),
         plasma: async (_, ctx) => {
           const known = await until(settings, (v) => v !== undefined, ctx);
           if (!known?.known || known.ended) return false;
@@ -112,7 +122,10 @@ export default defineFacet((host, self) => {
     scope: "main",
   });
   contribute(host, ap.id("agent"), (part) => {
-    const session = part.registry(WorkerRuntime).value.session;
+    const runtime = part.registry(WorkerRuntime),
+      harness = part.registry(SessionHarness),
+      settings = part.registry(SessionSettings);
+    const session = runtime.value.session;
     const descriptions = {
       progress:
         "Record intermediate results and next step. Allow automatic continuation.",
@@ -123,12 +136,24 @@ export default defineFacet((host, self) => {
       defineTool({
         name: agentTool(Kind.name, "status"),
         description:
-          "Read current or last mission. For Plasma ML, optional query searches prior checkpoints of this mission. Check files before repeating work.",
+          "Read current or last mission. For Plasma ML, optional query searches mission checkpoints plus TODO and 4 project reports on the main project machine. Check files before repeating work.",
         parameters: OracleQuery,
-        structuredOutputSchema: obj({ mission: Maybe, oracle: str() }),
+        structuredOutputSchema: obj({
+          mission: Maybe,
+          oracle: str(),
+          evidence: str(),
+        }),
         replay: "safe",
         execute: async (args, api, c) =>
           answered({
+            evidence: args.query?.trim()
+              ? await projectEvidence(
+                  harness.value,
+                  settings.value,
+                  args.query,
+                  withChordHost(runtime.value.host, c),
+                )
+              : "",
             oracle: await chord(
               async (ctx) =>
                 (await ctx.get(Pilot, { session })).oracle(args, ctx),

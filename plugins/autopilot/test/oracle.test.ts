@@ -25,11 +25,13 @@ test("route only Plasma ML path components or explicit goal prefix", () => {
     "C:\\work\\plasma_ml\\runs",
     "/research/plasma-ml",
     "/PlasmaML",
+    "/srv/hydrogen/work/ml-plasma-parameter-prediction",
   ])
     assert.ok(plasmaFolder(path));
   for (const path of [
     "/research/PINNs_FP",
     "/tmp/plasma-ml-old",
+    "/srv/hydrogen/work/ml-plasma-parameter-prediction-backup",
     "/research/other",
   ])
     assert.ok(!plasmaFolder(path));
@@ -57,4 +59,28 @@ test("new checkpoint replaces same step and leaves old snapshot intact", () => {
   });
   assert.equal(first[0].note, "before");
   assert.deepEqual(after, [{ turn: 1, note: "after" }]);
+});
+import { evidence } from "../plasma.ts";
+test("current status only from TODO; retrieve references, not full files", () => {
+  const result = evidence(
+    {
+      "TODO.md":
+        "## In progress\n- [ ] проверить ток\n  - [x] net5_bias диагноз\n## Done\n- [ ] другое исследование",
+      "docs/RESULTS.md":
+        "## In progress\n- [ ] не статус\nмодель net5_bias не помогла",
+    },
+    "net5_bias",
+  );
+  const data = JSON.parse(result.split("\n")[1]);
+  assert.equal(data.status.length, 1);
+  assert.match(data.status[0], /TODO.md:2/);
+  assert.equal(data.hits.length, 2);
+  assert.equal(data.missing.length, 3);
+});
+test("no invented hits and bounded context", () => {
+  const files = {
+    "TODO.md": ("net5 " + "word ".repeat(250) + "\n").repeat(100),
+  };
+  assert.ok(evidence(files, "net5").length < 2000);
+  assert.match(evidence(files, "unknown"), /"hits":\[\]/);
 });

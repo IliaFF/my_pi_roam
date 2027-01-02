@@ -118,12 +118,13 @@ export const Pilot = ap.remote("pilot", {
 
 // Only the verdict leaves the session worker, never the transcript.
 export const TurnCheck = ap.remote("turn-check", {
-  version: 2,
+  version: 3,
   params: { session: SessionId },
   hostAddress: ({ session }) => Session({ session }),
   admission: obj({}),
   methods: {
     plasma: method(obj({}), bool()),
+    evidence: method(obj({ query: str({ max: 4200 }) }), str()),
     inspect: method(
       obj({ expected: str({ max: 100 }) }),
       oneOf("busy", "compacting", "match", "other"),
