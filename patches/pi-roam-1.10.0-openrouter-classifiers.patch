@@ -1,0 +1,37 @@
+diff --git a/plugins/providers/model-provider-account.ts b/plugins/providers/model-provider-account.ts
+index 73874c5..4723922 100644
+--- a/plugins/providers/model-provider-account.ts
++++ b/plugins/providers/model-provider-account.ts
+@@ -106,9 +106,20 @@ export function serveModelProviderAccount(host: FacetHost<PiRoamPrincipal>): voi
+ 			return ids.has;
+ 		};
+ 		// The saved catalog's models listed, made again only when the saved catalog is another.
+-		let savedListed: { readonly of: AccountCatalog; readonly cut: Cut } | undefined;
+-		const cutOfSaved = (saved: AccountCatalog) => {
+-			if (savedListed?.of !== saved) savedListed = { of: saved, cut: savedCut(saved) };
++		let savedListed: { readonly of: AccountCatalog; readonly catalog: ProviderCatalogModels; readonly cut: Cut } | undefined;
++		const cutOfSaved = (saved: AccountCatalog, catalog: ProviderCatalogModels) => {
++			if (savedListed?.of !== saved || savedListed.catalog !== catalog) {
++				const cut = savedCut(saved);
++				// OpenRouter personalizes chat only. Its saved /models/user list omits
++				// classifiers. Retain the live pi-ai classifiers, not extra chat models.
++				if (providerType === "openrouter" && catalog.kind === "listed") {
++					const classifiers = (catalog.typed as readonly AnyModel[]).filter(
++						(model): model is ModelTypeMap["classifier"] => isModelType(model, "classifier"),
++					);
++					const rest = cut.typed.filter((model) => !isModelType(model, "classifier"));
++					savedListed = { of: saved, catalog, cut: { ...cut, typed: [...rest, ...classifiers] } };
++				} else savedListed = { of: saved, catalog, cut };
++			}
+ 			return savedListed.cut;
+ 		};
+ 		/**
+@@ -118,7 +129,7 @@ export function serveModelProviderAccount(host: FacetHost<PiRoamPrincipal>): voi
+ 		const cutOf = (rows: readonly ModelProviderRow[], saved: AccountCatalog | null, now: ProviderCatalogModels) => {
+ 			const found = rows[0];
+ 			if (found === undefined || found.providerType !== providerType) return undefined;
+-			if (saved !== null) return cutOfSaved(saved);
++			if (saved !== null) return cutOfSaved(saved, now);
+ 			// A compatible endpoint has no catalog: its models are its configuration's alone.
+ 			if (providerType === COMPATIBLE_TYPE) return NO_CATALOG_CUT;
+ 			if (now.kind !== "listed") return undefined;
