@@ -16,6 +16,7 @@ import {
   SessionSettings,
   SessionHarness,
 } from "@earendil-works/pi-roam/v1/worker/harness";
+import { oracleStatus, plasmaRoot } from "./plasma.ts";
 import { projectEvidence } from "./project.ts";
 import { withChordHost } from "@earendil-works/pi-roam/v1/worker";
 import { plasmaFolder } from "./oracle.ts";
@@ -116,7 +117,7 @@ export default defineFacet((host, self) => {
   );
   switchesTools(self, Kind, {
     description:
-      "Autopilot: checkpoint only an active user-started mission. No autonomous initiation.",
+      "Plasma ML Research Oracle: status({query:'...'}) searches evidence even without Autopilot. Autopilot checkpoints only for an active mission.",
     names,
     seed: "Autopilot",
     scope: "main",
@@ -136,35 +137,41 @@ export default defineFacet((host, self) => {
       defineTool({
         name: agentTool(Kind.name, "status"),
         description:
-          "Read current or last mission. For Plasma ML, optional query searches mission checkpoints plus the project hypothesis map, TODO and 4 live reports. Use query map for topics. Check files before repeating work.",
+          "Research Oracle for Plasma ML. No mission required. Read availability and evidence, not just mission. Default: map. Search e.g. query:'net5_bias'. Also returns Autopilot mission and checkpoints.",
         parameters: OracleQuery,
         structuredOutputSchema: obj({
           mission: Maybe,
           oracle: str(),
           evidence: str(),
+          availability: str(),
         }),
         replay: "safe",
-        execute: async (args, api, c) =>
-          answered({
-            evidence: args.query?.trim()
-              ? await projectEvidence(
-                  harness.value,
-                  settings.value,
-                  args.query,
-                  withChordHost(runtime.value.host, c),
-                )
-              : "",
-            oracle: await chord(
-              async (ctx) =>
-                (await ctx.get(Pilot, { session })).oracle(args, ctx),
-              c,
-            ),
-            mission: await chord(
-              async (ctx) =>
-                (await ctx.get(Pilot, { session })).status({}, ctx),
-              c,
-            ),
-          }),
+        execute: async (args, _api, c) => {
+          const known = settings.value;
+          const open = harness.value;
+          const inProject =
+            known?.known &&
+            !known.ended &&
+            (open?.locations.value[known.main] ?? known.location)?.folder ===
+              plasmaRoot;
+          const evidence = await projectEvidence(
+            open,
+            known,
+            args.query?.trim() || "map",
+            withChordHost(runtime.value.host, c),
+          );
+          const [mission, checkpoints] = await chord(async (ctx) => {
+            const pilot = await ctx.get(Pilot, { session });
+            return Promise.all([
+              pilot.status({}, ctx),
+              pilot.oracle(args, ctx),
+            ]);
+          }, c);
+          return answered({
+            mission,
+            ...oracleStatus(evidence, checkpoints, !!inProject),
+          });
+        },
       }),
       ...(["progress", "complete", "blocked"] as const).map((kind) =>
         defineTool({

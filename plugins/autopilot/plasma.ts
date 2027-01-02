@@ -78,3 +78,33 @@ export function evidence(
     })
   );
 }
+
+// The project index is independent of the per-mission checkpoint log.
+export function oracleStatus(
+  text: string,
+  checkpoints: string,
+  inProject: boolean,
+) {
+  const indexed = text.includes("\nPlasma hypothesis index (");
+  const live =
+    text.startsWith("Plasma ML files (") &&
+    !text.includes(`"missing":${JSON.stringify(sources)}`);
+  let availability = "outside-project";
+  if (indexed) availability = "indexed";
+  else if (live) availability = "live-only";
+  else if (inProject) availability = "unavailable";
+  const messages: Record<string, string> = {
+    indexed:
+      'Research Oracle · Plasma ML: индекс доступен. Результаты поиска — в поле evidence. Для поиска вызывай status({query:"метод или гипотеза"}).',
+    "live-only":
+      "Research Oracle · Plasma ML: доступны отчёты, но снимок индекса не прочитан. См. evidence.",
+    unavailable:
+      "Research Oracle · Plasma ML: чтение проекта не удалось. Проверь build/semantic_index/MAP.md и TODO.md через файловые инструменты.",
+    "outside-project": "",
+  };
+  return {
+    availability,
+    oracle: [messages[availability], checkpoints].filter(Boolean).join("\n"),
+    evidence: text,
+  };
+}

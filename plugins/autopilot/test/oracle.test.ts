@@ -128,3 +128,24 @@ test("map matches aliases, scores exact experiment names first, marks changed TO
   assert.equal(result("map", "today").detail.length, 2);
   assert.equal(semantic("broken", "anything"), "");
 });
+import { oracleStatus } from "../plasma.ts";
+test("index availability must not depend on a mission", () => {
+  const files = evidence(
+    { "TODO.md": "## In progress\n- [ ] проверить ток" },
+    "map",
+  );
+  const result = oracleStatus(
+    files + "\nPlasma hypothesis index (test)",
+    "",
+    true,
+  );
+  assert.equal(result.availability, "indexed");
+  assert.ok(result.oracle);
+  assert.ok(result.evidence);
+  assert.equal(oracleStatus(files, "", true).availability, "live-only");
+  assert.equal(
+    oracleStatus(evidence({}, "map"), "", true).availability,
+    "unavailable",
+  );
+  assert.equal(oracleStatus("", "", false).availability, "outside-project");
+});
