@@ -84,3 +84,47 @@ test("no invented hits and bounded context", () => {
   assert.ok(evidence(files, "net5").length < 2000);
   assert.match(evidence(files, "unknown"), /"hits":\[\]/);
 });
+import { semantic } from "../semantic.ts";
+import { createHash } from "node:crypto";
+test("map matches aliases, scores exact experiment names first, marks changed TODO", () => {
+  const stats = {
+    todoHash: createHash("sha256").update("today").digest("hex"),
+    classified: 2,
+    pending: 0,
+  };
+  const cards = [
+    [
+      "transfer",
+      "density",
+      "linked",
+      "A",
+      "source holdout",
+      "TODO.md:4",
+      "review/a/README.md",
+      0.86,
+      "external",
+      [],
+    ],
+    [
+      "channels",
+      "temperature",
+      "document",
+      "B",
+      "net5",
+      "TODO.md:10",
+      "review/net5/README.md",
+      0.77,
+      "nested",
+      [],
+    ],
+  ];
+  const raw = JSON.stringify({ version: 1, stats, cards });
+  const result = (q: string, t: string) =>
+    JSON.parse(semantic(raw, q, t).split("): ").at(-1)!);
+  assert.equal(result("перенос", "today").detail[0].ref, "TODO.md:4");
+  assert.equal(result("net5 перенос", "today").detail[0].ref, "TODO.md:10");
+  assert.equal(result("map", "today").summary.stale, false);
+  assert.equal(result("map", "changed").summary.stale, true);
+  assert.equal(result("map", "today").detail.length, 2);
+  assert.equal(semantic("broken", "anything"), "");
+});

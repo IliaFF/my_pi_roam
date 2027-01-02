@@ -136,7 +136,7 @@ export default defineFacet((host, self) => {
       defineTool({
         name: agentTool(Kind.name, "status"),
         description:
-          "Read current or last mission. For Plasma ML, optional query searches mission checkpoints plus TODO and 4 project reports on the main project machine. Check files before repeating work.",
+          "Read current or last mission. For Plasma ML, optional query searches mission checkpoints plus the project hypothesis map, TODO and 4 live reports. Use query map for topics. Check files before repeating work.",
         parameters: OracleQuery,
         structuredOutputSchema: obj({
           mission: Maybe,

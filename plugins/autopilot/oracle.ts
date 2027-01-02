@@ -52,7 +52,7 @@ export function brief(m: Mission, history: Checkpoint[], query = "") {
     query ? m.turn + 1 : m.turn - 1,
   );
   return (
-    `Research Oracle · Plasma ML. Use the plasma-ml-oracle skill in the current project only, not the PINNs index. Before new experiments and after compaction, check project records and local__autopilot__tools.status({query:"method dataset metric"}). Compare split, data version, seed, preprocessing, metric and baseline. Cite run IDs and file paths; distinguish planned/running/verified/failed. Do not repeat without a changed condition or explicit replication rationale. For progress use: evidence path | result | decision | next. If history is missing, inventory existing project reports first. No remote classification unless specifically authorized for Plasma ML.` +
+    `Research Oracle · Plasma ML. Use the plasma-ml-oracle skill in the current project only, not the PINNs index. Before new experiments and after compaction, check project records and local__autopilot__tools.status({query:"method dataset metric"}). Use status({query:"map"}) for topic coverage; if stale=true refresh per skill when authorized; check build/semantic_index/MAP.md and the cited originals. Compare split, data version, seed, preprocessing, metric and baseline. Cite run IDs and file paths; distinguish planned/running/verified/failed. Do not repeat without a changed condition or explicit replication rationale. For progress use: evidence path | result | decision | next. If history is missing, inventory existing project reports first. No remote classification unless specifically authorized for Plasma ML.` +
     (duplicate
       ? `\nPossible repeated checkpoint #${duplicate.turn}; check the actual artifacts before continuing.`
       : "") +
