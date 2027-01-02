@@ -1,0 +1,749 @@
+diff --git a/plugins/mentions/expansion.ts b/plugins/mentions/expansion.ts
+index 4ce29e6..394146f 100644
+--- a/plugins/mentions/expansion.ts
++++ b/plugins/mentions/expansion.ts
+@@ -27,7 +27,7 @@ import {
+ 	withCancel,
+ } from "@earendil-works/pi-roam/v1";
+ import type { ConversationKey, ExpandedMention, PlacedMention } from "@earendil-works/pi-roam/v1/harness";
+-import { WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
++import { withChordHost, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
+ import { type OpenHarness, SessionHarness, type SessionObjects } from "@earendil-works/pi-roam/v1/worker/harness";
+ import {
+ 	type Budget,
+@@ -70,7 +70,12 @@ const PAST_DEADLINE = new Error("mentions: the send's deadline passed");
+  * Where a mention sent to `conversation` is read, with the open harness `open` and its `objects` (see `ExpandAt`): the
+  * conversation's tools' place is asked for when a type needs it, never before.
+  */
+-export function expandAt(open: OpenHarness, objects: SessionObjects, conversation: ConversationKey): ExpandAt {
++export function expandAt(
++	open: OpenHarness,
++	objects: SessionObjects,
++	conversation: ConversationKey,
++	host: Host<PiRoamPrincipal>,
++): ExpandAt {
+ 	return {
+ 		objects,
+ 		conversation,
+@@ -78,10 +83,10 @@ export function expandAt(open: OpenHarness, objects: SessionObjects, conversatio
+ 			// One read of the location: the environment is asked for that very place.
+ 			const location = await open.location(conversation, context);
+ 			if (location === undefined) return undefined;
+-			const env = await open.env(location, context);
++			const env = await open.env(location, withChordHost(host, context));
+ 			return env === undefined ? undefined : { location, env };
+ 		},
+-		envAt: (location, context) => open.env(location, context),
++		envAt: (location, context) => open.env(location, withChordHost(host, context)),
+ 	};
+ }
+ 
+@@ -108,7 +113,7 @@ export function serveExpansion(host: FacetHost<PiRoamPrincipal>): void {
+ 				const agents =
+ 					open === undefined || objects === undefined
+ 						? undefined
+-						: { at: expandAt(open, objects, conversation), host: runtime.value.host };
++						: { at: expandAt(open, objects, conversation, runtime.value.host), host: runtime.value.host };
+ 				const said =
+ 					agents === undefined || !text.startsWith("/")
+ 						? { text, mentions: sent }
+diff --git a/plugins/mentions/mentions-object.ts b/plugins/mentions/mentions-object.ts
+index d457d0b..e5765e1 100644
+--- a/plugins/mentions/mentions-object.ts
++++ b/plugins/mentions/mentions-object.ts
+@@ -38,7 +38,7 @@ export function serveMentions(host: FacetHost<PiRoamPrincipal>): void {
+ 					const objects = open.objects;
+ 					if (objects === undefined)
+ 						throw new ChordError({ code: "unavailable", message: "mentions: the session is not ready" });
+-					const at = expandAt(open, objects, conversation);
++					const at = expandAt(open, objects, conversation, runtime.value.host);
+ 					// Each check in a call scope of the worker of its own: what `available` opens goes when it settles.
+ 					const worker = runtime.value.host;
+ 					const types = expanders.value;
+diff --git a/plugins/prompt/loads.ts b/plugins/prompt/loads.ts
+index a8fe583..4029f54 100644
+--- a/plugins/prompt/loads.ts
++++ b/plugins/prompt/loads.ts
+@@ -33,6 +33,7 @@ export class AgentsLoads {
+ 	readonly #server: ExecutionEnv;
+ 	readonly #loads = new Map<string, Load>();
+ 	/** Where the open harness is read (`attach`); let go of at `close`. */
++	#bind: (context: Context) => Context = (context) => context;
+ 	#harnesses: NativeWatchable<OpenHarness | undefined> | undefined;
+ 	/** What the agents hold: the machines' names, which key their files. */
+ 	#held: NativeWatchable<Holding | undefined | null> | undefined;
+@@ -57,7 +58,8 @@ export class AgentsLoads {
+ 	}
+ 
+ 	/** Takes `harnesses` (the registry of the open harness), for the conversations' locations and environments. */
+-	attach(harnesses: NativeWatchable<OpenHarness | undefined>): void {
++	attach(harnesses: NativeWatchable<OpenHarness | undefined>, bind: (context: Context) => Context): void {
++		this.#bind = bind;
+ 		this.#harnesses = harnesses;
+ 		this.#attached.resolve();
+ 	}
+@@ -191,7 +193,7 @@ export class AgentsLoads {
+ 			this.#server,
+ 			this.#own.context,
+ 			(context) => this.#serverWatched(context),
+-			async (context) => this.#harnesses?.value?.env(location, context),
++			async (context) => this.#harnesses?.value?.env(location, this.#bind(context)),
+ 			() => this.#machineName(location),
+ 			() => this.#learn(),
+ 		);
+diff --git a/plugins/prompt/worker.ts b/plugins/prompt/worker.ts
+index dcbb0e3..c00d33c 100644
+--- a/plugins/prompt/worker.ts
++++ b/plugins/prompt/worker.ts
+@@ -13,7 +13,7 @@
+ // Prompt templates: an empty part, so that the agents hold its things (no section: only a person uses a template).
+ 
+ import { compareNames, contribute, defineFacet, untilAborted, withTicks } from "@earendil-works/pi-roam/v1";
+-import { NodeExecutionEnv, type PromptSection } from "@earendil-works/pi-roam/v1/worker";
++import { NodeExecutionEnv, type PromptSection, WorkerRuntime, withChordHost } from "@earendil-works/pi-roam/v1/worker";
+ import {
+ 	type HeldThing,
+ 	HeldThings,
+@@ -72,11 +72,12 @@ export default defineFacet((host, self) => {
+ 	};
+ 	contribute(host, promptPlugin.id("locations"), (part) => {
+ 		const harnesses = part.registry(SessionHarness);
++		const runtime = part.registry(WorkerRuntime);
+ 		// The machines the agents hold name the files read on them (a machine's thing is held to work on it).
+ 		loads.attachHolding(part.registry(HeldThings));
+ 		part.onLive(async (ctx) => {
+ 			// Live, so the registry can be read: before, it has no value while no plugin serves it.
+-			loads.attach(harnesses);
++			loads.attach(harnesses, (context) => withChordHost(runtime.value.host, context));
+ 			skills.attach(harnesses);
+ 			let stop: (() => Promise<unknown>) | undefined;
+ 			// Each harness the worker opens (a reload's new one): its locations followed, the earlier one's let go.
+diff --git a/plugins/providers/cache-warming.ts b/plugins/providers/cache-warming.ts
+index f022172..c88f143 100644
+--- a/plugins/providers/cache-warming.ts
++++ b/plugins/providers/cache-warming.ts
+@@ -44,8 +44,10 @@ import {
+ 	type Models,
+ 	recordUsage,
+ 	type SimpleStreamOptions,
++	type StreamOptions,
+ } from "@earendil-works/pi-roam/v1/worker";
+ import { topLevel } from "@earendil-works/pi-roam/v1/worker/harness";
++import { ownerOf, Route, routedPayload, routeOf } from "./conversation-route.ts";
+ import type { ProviderId } from "./contract.ts";
+ 
+ /**
+@@ -65,7 +67,7 @@ export type SentRequest = {
+ };
+ 
+ /** What a bound request was sent to, once its auth was bound (`at`: the definition's revision and the address). */
+-export type RequestBinding = { at?: BoundAt };
++export type RequestBinding = { at?: BoundAt; route?: string | null };
+ 
+ /** A bound request's definition revision and the address it went to. */
+ export type BoundAt = { readonly revision: string; readonly destination: string };
+@@ -190,6 +192,29 @@ export class CacheWarming {
+ 		);
+ 	}
+ 
++	/** Reinstall routing after auth on every send, including replays (which discard the original onPayload). */
++	route(provider: ProviderId, model: string, options: StreamOptions, binding: RequestBinding): StreamOptions {
++		const harness = this.#host.harness();
++		const sessionId = options.sessionId;
++		if (!harness || !sessionId) throw new Error("OpenRouter: conversation unavailable");
++		const replay = options.signal && this.#refreshing.get(options.signal);
++		return { ...options, onPayload: async (payload, sent) => {
++			const id = await ownerOf(harness, sessionId);
++			const tag = await routeOf(harness, id, provider, model);
++			const body = (await options.onPayload?.(payload, sent)) ?? payload;
++			if (options.onPayload && tag !== await routeOf(harness, id, provider, model))
++				throw new Error("OpenRouter: route changed during request preparation");
++			if (replay && (!this.#current(replay) || replay.conversationId !== id || replay.request.binding?.route !== tag))
++				throw new Error("OpenRouter: obsolete cache refresh");
++			options.signal?.throwIfAborted();
++			binding.route = tag;
++			if (tag === null) return body;
++			if (sent.api !== "openai-completions" || !/^https:\/\/(?:(?:us|eu)\.)?openrouter\.ai(?::443)?\/api\/v1\/?$/i.test(sent.baseUrl))
++				throw new Error("OpenRouter: pinned model destination changed");
++			return routedPayload(body, model, tag);
++		} };
++	}
++
+ 	/**
+ 	 * Remembers `request` by `stream`'s response: told before Durable reads the response, so its hook finds it. Kept
+ 	 * without the request's own signal, telemetry and payload hook (a host whose payload hooks rewrite the request gets
+@@ -267,6 +292,21 @@ export class CacheWarming {
+ 		};
+ 		this.#runs.set(conversationId, run);
+ 		this.#host.busy(1);
++		if (request.binding?.route !== undefined) {
++			// Also observe creation of the first pin, when there is no route document yet.
++			const subscription = harness.observeCommits({
++				advance: ({ changes }) => {
++					if (changes.some((c) => c.type === "document" && c.conversationId === conversationId &&
++						c.record.kind === Route.definition.kind)) this.#stop(run);
++				},
++				end: () => this.#stop(run),
++			});
++			run.controller.signal.addEventListener("abort", () => subscription.detach(), { once: true });
++			// The user may have changed the pin while the original answer streamed.
++			void routeOf(harness, conversationId, request.provider, request.model.id).then((tag) => {
++				if (tag !== request.binding?.route) this.#stop(run);
++			}, () => this.#stop(run));
++		}
+ 		this.#arm(run);
+ 	}
+ 
+diff --git a/plugins/providers/conversation-route.ts b/plugins/providers/conversation-route.ts
+new file mode 100644
+index 0000000..34d09bb
+--- /dev/null
++++ b/plugins/providers/conversation-route.ts
+@@ -0,0 +1,46 @@
++// Local OpenRouter Providers v1. The provider session belongs to one conversation, including
++// compaction retries and cache replays. Resolve it from durable state, not the focused tab.
++import { BACKGROUND_CONTEXT } from "@earendil-works/pi-roam/v1";
++import { type ConversationId, type Cursor, defineDoc, type Harness, ProviderDoc } from "@earendil-works/pi-roam/v1/worker";
++
++type Pin = { provider: string; model: string; tag: string };
++export const Route = defineDoc<{ pin: Pin | null }>({
++	kind: "local.openrouter-providers.route", scope: "conversation", version: 1,
++	history: "latest", fork: "initial", initial: () => ({ pin: null }), checkpointWhen: () => true,
++});
++
++const owners = new WeakMap<Harness, Map<string, ConversationId>>();
++export async function ownerOf(harness: Harness, sessionId: string): Promise<ConversationId> {
++	let known = owners.get(harness);
++	if (!known) owners.set(harness, known = new Map());
++	const hit = known.get(sessionId);
++	if (hit !== undefined) return hit;
++	// Only cold identities need a scan. No document is created by a lookup.
++	let cursor: Cursor | undefined;
++	do {
++		const page = await harness.commit((tx) => tx.scanConversations({ order: "descending" }, 64, cursor), BACKGROUND_CONTEXT);
++		for (const { id } of page.items) {
++			const state = await harness.snapshot(ProviderDoc, id, BACKGROUND_CONTEXT);
++			if (state) known.set(state.sessionId, id);
++			if (state?.sessionId === sessionId) return id;
++		}
++		cursor = page.next;
++	} while (cursor);
++	throw new Error("OpenRouter: cannot identify the requesting conversation");
++}
++
++export async function routeOf(harness: Harness, id: ConversationId, provider: string, model: string) {
++	const pin = (await harness.snapshot(Route, id, BACKGROUND_CONTEXT))?.pin;
++	return pin && pin.provider === provider && pin.model === model ? pin.tag : null;
++}
++
++export function routedPayload(payload: unknown, model: string, tag: string) {
++	const body = payload as { model?: unknown; provider?: Record<string, unknown> };
++	if (body?.model !== model || !/^[a-z0-9][a-z0-9_-]*(?:\/[a-z0-9][a-z0-9_.-]*)*$/i.test(tag))
++		throw new Error("OpenRouter: invalid pinned route or model mismatch");
++	const only = body.provider?.only;
++	if (only !== undefined && (!Array.isArray(only) || (only.length && !only.some((slug) =>
++		typeof slug === "string" && (slug === tag || (!slug.includes("/") && tag.startsWith(`${slug}/`)))))))
++		throw new Error("OpenRouter: pinned endpoint outside configured allowlist");
++	return { ...body, provider: { ...body.provider, order: [tag], only: [tag], allow_fallbacks: false } };
++}
+diff --git a/plugins/providers/held-provider.ts b/plugins/providers/held-provider.ts
+index dedd2b4..c9c17d3 100644
+--- a/plugins/providers/held-provider.ts
++++ b/plugins/providers/held-provider.ts
+@@ -94,6 +94,7 @@ export type ProviderSource = {
+ 	/** pi-ai's request code of API `api`, for a model on an API its provider doesn't stream (made once). */
+ 	readonly streams: (api: Api) => ProviderStreams;
+ 	/** Told each request `streamSimple` sends, with its stream. */
++	readonly route: (provider: ProviderId, model: string, options: StreamOptions, binding: RequestBinding) => StreamOptions;
+ 	readonly sent: (stream: AssistantMessageEventStream, request: SentRequest) => void;
+ 	/**
+ 	 * Whether a request with `signal`, of `model` as the provider defines it now (bound to `bound`, for a bound one), may
+@@ -104,7 +105,7 @@ export type ProviderSource = {
+ };
+ 
+ /** The source's two calls about a request's warming (`ProviderSource`'s `sent` and `dispatchable`). */
+-export type RequestWarming = Pick<ProviderSource, "sent" | "dispatchable">;
++export type RequestWarming = Pick<ProviderSource, "sent" | "dispatchable" | "route">;
+ 
+ /** The request code a request runs through: its model and options as sent. */
+ type Run = (
+@@ -195,7 +196,9 @@ export function heldProvider(held: InterfaceHeld<typeof ModelProvider>, source:
+ 				binding.at = at;
+ 				const code = apisOf(provider).has(chat.api) ? provider : source.streams(chat.api);
+ 				const sent = { ...chat, baseUrl: at.destination, provider: provider.id };
+-				const authed = withAuth(options, defined, auth);
++				const authorized = withAuth(options, defined, auth);
++				const authed = provider.id === "openrouter" && authorized.sessionId
++					? source.route(thing, chat.id, authorized, binding) : authorized;
+ 				const secrets = secretsOf(authed);
+ 				return withoutSecrets(run(code, sent, authed), secrets);
+ 			},
+diff --git a/plugins/providers/model-provider-account.ts b/plugins/providers/model-provider-account.ts
+index 73874c5..4723922 100644
+--- a/plugins/providers/model-provider-account.ts
++++ b/plugins/providers/model-provider-account.ts
+@@ -106,9 +106,20 @@ export function serveModelProviderAccount(host: FacetHost<PiRoamPrincipal>): voi
+ 			return ids.has;
+ 		};
+ 		// The saved catalog's models listed, made again only when the saved catalog is another.
+-		let savedListed: { readonly of: AccountCatalog; readonly cut: Cut } | undefined;
+-		const cutOfSaved = (saved: AccountCatalog) => {
+-			if (savedListed?.of !== saved) savedListed = { of: saved, cut: savedCut(saved) };
++		let savedListed: { readonly of: AccountCatalog; readonly catalog: ProviderCatalogModels; readonly cut: Cut } | undefined;
++		const cutOfSaved = (saved: AccountCatalog, catalog: ProviderCatalogModels) => {
++			if (savedListed?.of !== saved || savedListed.catalog !== catalog) {
++				const cut = savedCut(saved);
++				// OpenRouter personalizes chat only. Its saved /models/user list omits
++				// classifiers. Retain the live pi-ai classifiers, not extra chat models.
++				if (providerType === "openrouter" && catalog.kind === "listed") {
++					const classifiers = (catalog.typed as readonly AnyModel[]).filter(
++						(model): model is ModelTypeMap["classifier"] => isModelType(model, "classifier"),
++					);
++					const rest = cut.typed.filter((model) => !isModelType(model, "classifier"));
++					savedListed = { of: saved, catalog, cut: { ...cut, typed: [...rest, ...classifiers] } };
++				} else savedListed = { of: saved, catalog, cut };
++			}
+ 			return savedListed.cut;
+ 		};
+ 		/**
+@@ -118,7 +129,7 @@ export function serveModelProviderAccount(host: FacetHost<PiRoamPrincipal>): voi
+ 		const cutOf = (rows: readonly ModelProviderRow[], saved: AccountCatalog | null, now: ProviderCatalogModels) => {
+ 			const found = rows[0];
+ 			if (found === undefined || found.providerType !== providerType) return undefined;
+-			if (saved !== null) return cutOfSaved(saved);
++			if (saved !== null) return cutOfSaved(saved, now);
+ 			// A compatible endpoint has no catalog: its models are its configuration's alone.
+ 			if (providerType === COMPATIBLE_TYPE) return NO_CATALOG_CUT;
+ 			if (now.kind !== "listed") return undefined;
+diff --git a/plugins/providers/models-in-use.ts b/plugins/providers/models-in-use.ts
+index 3372c2e..b5e8dd1 100644
+--- a/plugins/providers/models-in-use.ts
++++ b/plugins/providers/models-in-use.ts
+@@ -206,6 +206,7 @@ export class ModelsInUse {
+ 			redefined: (thing, model, revision, signal) => this.#redefined(thing, model as ModelId, revision, signal),
+ 			code: (kind) => this.#load(kind),
+ 			streams: (api) => this.#streams.of(api),
++			route: (provider, model, options, binding) => this.#warming.route(provider, model, options, binding),
+ 			sent: (stream, request) => this.#warming.sent(stream, request),
+ 			dispatchable: (signal, model, bound) => this.#warming.dispatchable(signal, model, bound),
+ 		});
+diff --git a/plugins/transcript/call-parts.tsx b/plugins/transcript/call-parts.tsx
+index 5ce7928..ff0ae11 100644
+--- a/plugins/transcript/call-parts.tsx
++++ b/plugins/transcript/call-parts.tsx
+@@ -102,15 +102,16 @@ const FAILED = { className: styles.failure, "data-step-failure": "" };
+ 
+ /**
+  * What stays at the end of a call's title line: `word` (how it failed, in the negative colour with `negative`: "exit
+- * 1"; or how it ended: "Cancelled") and, once it ran, how long it took, quietly.
++ * 1"; or how it ended: "Cancelled"), the size of its result text when known, and how long it took, quietly.
+  */
+ export function StepEnd(props: {
+ 	readonly word: string | undefined;
+ 	readonly negative: boolean;
+ 	readonly durationMs: number | undefined;
++	readonly outputChars?: number | undefined;
+ }) {
+ 	const { t } = useMessages(messages);
+-	const { word, negative, durationMs } = props;
++	const { word, negative, durationMs, outputChars } = props;
+ 	return (
+ 		<>
+ 			{word === undefined ? null : (
+@@ -119,10 +120,17 @@ export function StepEnd(props: {
+ 					{word}
+ 				</span>
+ 			)}
++			{outputChars === undefined ? null : (
++				<span data-step-output-chars="">
++					<Comma />
++					{word === undefined ? null : <span aria-hidden="true"> · </span>}
++					{t("outputChars", outputChars)}
++				</span>
++			)}
+ 			{durationMs === undefined ? null : (
+ 				<span data-step-time="">
+ 					<Comma />
+-					{word === undefined ? null : <span aria-hidden="true"> · </span>}
++					{word === undefined && outputChars === undefined ? null : <span aria-hidden="true"> · </span>}
+ 					{t("stepTime", durationMs)}
+ 				</span>
+ 			)}
+diff --git a/plugins/transcript/cards.ts b/plugins/transcript/cards.ts
+index 6e88885..4c447ff 100644
+--- a/plugins/transcript/cards.ts
++++ b/plugins/transcript/cards.ts
+@@ -129,11 +129,17 @@ export function toolCallOf(
+ 	// Durable appends the diagnostics, rendered for the model, as the content's last text: not the tool's output, and
+ 	// the card has them as `diagnostics`.
+ 	const content = diagnostics.length === 0 ? message.content : message.content.slice(0, -1);
++	const texts = content.flatMap((part) => (part.type === "text" ? [part.text] : []));
++	let outputChars = 0;
++	for (const text of texts) {
++		for (const _ of text) outputChars++;
++	}
+ 	const listed = listedCalls(call);
+ 	return {
+ 		...card,
+ 		toolCall: call.toolCall,
+-		output: content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n"),
++		output: texts.join("\n"),
++		outputChars,
+ 		...(message.details === undefined ? {} : { details: message.details }),
+ 		images: content.filter((part): part is ImageReference => part.type === "image"),
+ 		diagnostics,
+diff --git a/plugins/transcript/composer-buttons.tsx b/plugins/transcript/composer-buttons.tsx
+index 8450aad..165844f 100644
+--- a/plugins/transcript/composer-buttons.tsx
++++ b/plugins/transcript/composer-buttons.tsx
+@@ -25,6 +25,9 @@ type ButtonPart = Extract<ComposerPart, { readonly slot: "controls" | "footer" |
+ 
+ /** How many buttons of a slot a phone shows before the rest go into More. */
+ const PHONE_BUTTONS = 2;
++export function isStatPart(part: string): boolean {
++	return part === "local.codex-usage.badge" || part === "local.tokenspeed.badge" || part.endsWith("handoff-controls");
++}
+ 
+ /** The buttons of `slot`, where the composer writes; renders inside a `Composer.Root`. */
+ export function ComposerButtons(props: { readonly slot: ButtonPart["slot"]; readonly where: MentionWhere }) {
+@@ -51,7 +54,7 @@ export function ComposerButtons(props: { readonly slot: ButtonPart["slot"]; read
+ 		<>
+ 			{shown.map(({ part, component: Button }) => (
+ 				// biome-ignore lint/a11y/noStaticElementInteractions: no control of its own; it keeps a press on its button from moving the focus.
+-				<span className={styles.entry} key={part} onMouseDown={keepFocus}>
++				<span className={styles.entry} data-stat={isStatPart(part) ? "" : undefined} key={part} onMouseDown={keepFocus}>
+ 					<Button {...button} />
+ 				</span>
+ 			))}
+diff --git a/plugins/transcript/composer.module.css b/plugins/transcript/composer.module.css
+index 2348abf..93a7d70 100644
+--- a/plugins/transcript/composer.module.css
++++ b/plugins/transcript/composer.module.css
+@@ -329,3 +329,10 @@
+ 	block-size: auto;
+ 	margin-inline-start: var(--semantic-dimension-space-gap-medium);
+ }
++
++/* Keep the extensions mounted (handoff listeners and live speed measurements).
++ * Do not hide onboarding or other unrelated contributions to the same row. */
++.below[data-stats-hidden] > .entry[data-stat],
++.below[data-stats-hidden]:not(:has(> .entry:not([data-stat]) > *)) {
++	display: none;
++}
+diff --git a/plugins/transcript/composer.tsx b/plugins/transcript/composer.tsx
+index 9367984..1f296ef 100644
+--- a/plugins/transcript/composer.tsx
++++ b/plugins/transcript/composer.tsx
+@@ -13,6 +13,7 @@ import {
+ 	type ComposerActions,
+ 	type ComposerAttachDetails,
+ 	type ComposerSubmitDetails,
++	IconButton,
+ 	Notice,
+ } from "@earendil-works/elanor-react";
+ import { checkValue, type PersonId } from "@earendil-works/pi-roam/v1";
+@@ -25,9 +26,11 @@ import {
+ 	useMe,
+ 	useMessages,
+ 	useMessageText,
++	useNarrowViewport,
+ 	useRegistry,
+ } from "@earendil-works/pi-roam/v1/web";
+ import { mayTakeFocus } from "@earendil-works/pi-roam/v1/web/kit";
++import { usePreference } from "@earendil-works/pi-roam/v1/web/preferences";
+ import { MentionTypes, pastedMentionParts } from "@earendil-works/pi-roam/v1/web/mentions";
+ import {
+ 	type KeyboardEvent,
+@@ -46,6 +49,7 @@ import {
+ } from "react";
+ import { Attachers, PARTS_LOADING, type PartsReport, useAttachParts } from "./attachers.tsx";
+ import { ChatPending } from "./chat-mode.tsx";
++import { AndroidEnter } from "./detail.ts";
+ import { ChatToggle } from "./chat-toggle.tsx";
+ import { useChipScopes } from "./chip-scopes.ts";
+ import {
+@@ -64,7 +68,7 @@ import {
+ 	type UploadChip,
+ } from "./chips.tsx";
+ import styles from "./composer.module.css";
+-import { ComposerButtons, keepFocusOnControls } from "./composer-buttons.tsx";
++import { ComposerButtons, isStatPart, keepFocusOnControls } from "./composer-buttons.tsx";
+ import { ChatMode, Queue, Send, SendOther, Stop } from "./composer-keys.ts";
+ import {
+ 	type ComposerChat,
+@@ -230,14 +234,27 @@ function PersonComposer(props: ComposerProps & { readonly person: PersonId }) {
+ 	const isQueue = useKeyMatch(Queue);
+ 	const isSendOther = useKeyMatch(SendOther);
+ 	const isChatMode = useKeyMatch(ChatMode);
+-	// The field's own keys, the person's to change: Queue queues, Send steers (not on a touch screen, where Enter adds a
+-	// line and only the send button sends); with chat mode, Send other sends the other way (to Pi while it is on, to
+-	// the people while it is off) and Chat mode switches it. Elanor's own key (`submitShortcut`, mod+Enter) is held
+-	// back when it is none of them, so only the person's keys send; any other key goes on to Elanor's editor (a line, a
+-	// chip's Backspace).
++	const [androidEnter] = usePreference(AndroidEnter);
++	const androidSend = touch && /Android/i.test(navigator.userAgent) && androidEnter === "send";
++	// Some Android IMEs report Unidentified/229 instead of Enter. Capture the edit before
++	// Elanor consumes it. A normal Enter is cancelled on keydown and produces no edit.
++	const shiftEnter = useRef(false);
++	const bindAndroid = useCallback((field: HTMLDivElement | null) => {
++		if (!field) return;
++		const beforeInput = (event: InputEvent) => {
++			if (event.inputType !== "insertParagraph" && event.inputType !== "insertLineBreak") return;
++			if (shiftEnter.current || !event.cancelable || event.defaultPrevented || event.isComposing || field.hasAttribute("data-popup-open")) return;
++			event.preventDefault();
++			event.stopImmediatePropagation();
++			sendAs("steer");
++		};
++		field.addEventListener("beforeinput", beforeInput, true);
++		return () => field.removeEventListener("beforeinput", beforeInput, true);
++	}, [sendAs]);
+ 	const onPromptKey = useCallback(
+ 		(event: KeyboardEvent<HTMLDivElement>) => {
+ 			const native = event.nativeEvent;
++			shiftEnter.current = native.key === "Enter" && native.shiftKey;
+ 			// An input method's keys are its own (229: WebKit can deliver the one that ends a composition with `isComposing`
+ 			// false), and an open list at the caret takes Enter first.
+ 			if (native.isComposing || native.keyCode === 229 || event.defaultPrevented) return;
+@@ -245,7 +262,9 @@ function PersonComposer(props: ComposerProps & { readonly person: PersonId }) {
+ 			const chat = latest.current.props.chat;
+ 			const queue = isQueue(native);
+ 			// Send and Queue first: a person who moved Send onto Send other's key sends with it.
+-			if (queue || (!touch && isSend(native))) {
++			const phoneEnter = androidSend && native.key === "Enter" && native.keyCode !== 229 &&
++				!native.shiftKey && !native.ctrlKey && !native.altKey && !native.metaKey;
++			if (queue || phoneEnter || (!touch && isSend(native))) {
+ 				event.preventDefault();
+ 				sendAs(queue ? "followUp" : "steer");
+ 			} else if (chat !== undefined && isChatMode(native)) {
+@@ -257,7 +276,7 @@ function PersonComposer(props: ComposerProps & { readonly person: PersonId }) {
+ 			} else if (native.key === "Enter" && !native.shiftKey && (native.metaKey || native.ctrlKey))
+ 				event.preventDefault();
+ 		},
+-		[isSend, isQueue, isSendOther, isChatMode, touch, sendAs],
++		[isSend, isQueue, isSendOther, isChatMode, touch, sendAs, androidSend],
+ 	);
+ 	// Not on a touch screen: the focus would raise the keyboard unasked.
+ 	const focusText = useCallback(() => {
+@@ -350,12 +369,18 @@ function PersonComposer(props: ComposerProps & { readonly person: PersonId }) {
+ 		() => belows && [...(parts?.values() ?? [])].some(({ value }) => value.slot === "below"),
+ 		[belows, parts],
+ 	);
++	const narrow = useNarrowViewport();
++	const [statsOpen, setStatsOpen] = useState(false);
++	const compactStats = touch && narrow && below && where.session !== undefined &&
++		[...(parts?.values() ?? [])].some(({ value }) => value.slot === "below" && isStatPart(value.part));
+ 	const field = useMemo(
+ 		() => (
+ 			<Composer.InputGroup data-composer-field="">
+ 				<Composer.Prompt
+ 					aria-label={t("message")}
+ 					data-message=""
++					enterKeyHint={androidSend ? "send" : undefined}
++					ref={androidSend ? bindAndroid : undefined}
+ 					onKeyDown={onPromptKey}
+ 					placeholder={placeholder ?? t("placeholder")}
+ 				/>
+@@ -371,7 +396,37 @@ function PersonComposer(props: ComposerProps & { readonly person: PersonId }) {
+ 					{chatOn === undefined || chatToggle === undefined ? null : (
+ 						<ChatToggle on={chatOn} toggle={chatToggle} />
+ 					)}
++					{compactStats ? (
++						<IconButton
++							aria-label="Session statistics"
++							aria-expanded={statsOpen}
++							hierarchy="tertiary"
++							type="button"
++							onMouseDown={keepFocusOnControls}
++							onClick={() => setStatsOpen((open) => !open)}
++						>
++							<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
++								<path d={statsOpen ? "M5 16l7-7 7 7" : "M5 20v-7m7 7V4m7 16V9"} />
++							</svg>
++						</IconButton>
++					) : null}
+ 					{controls ? <ComposerButtons slot="controls" where={where} /> : null}
++					{androidSend ? (
++						<IconButton
++							aria-label={t("newLine")}
++							hierarchy="tertiary"
++							type="button"
++							onMouseDown={keepFocusOnControls}
++							onClick={() => {
++								actions.current?.insert("\n");
++								actions.current?.focus({ at: "caret" });
++							}}
++						>
++							<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
++								<path d="M20 5v10H4m6-6-6 6 6 6" />
++							</svg>
++						</IconButton>
++					) : null}
+ 					<SendOrStop
+ 						other={chatOn === undefined ? undefined : otherTo(chatOn)}
+ 						sendAs={menu}
+@@ -380,7 +435,7 @@ function PersonComposer(props: ComposerProps & { readonly person: PersonId }) {
+ 				</Composer.Controls>
+ 			</Composer.InputGroup>
+ 		),
+-		[t, stoppable, stop, where, controls, placeholder, attachable, menu, onPromptKey, chatOn, chatToggle],
++		[t, stoppable, stop, where, controls, placeholder, attachable, menu, onPromptKey, chatOn, chatToggle, androidSend, bindAndroid, compactStats, statsOpen],
+ 	);
+ 	// The completions look in the composer's place and in the places the draft's chips add.
+ 	const { location } = props;
+@@ -424,7 +479,7 @@ function PersonComposer(props: ComposerProps & { readonly person: PersonId }) {
+ 					) : null}
+ 				</StoppingPanel>
+ 				{below ? (
+-					<div className={styles.below} data-composer-below="">
++					<div className={styles.below} data-composer-below="" data-stats-hidden={compactStats && !statsOpen ? "" : undefined}>
+ 						<ComposerButtons slot="below" where={where} />
+ 					</div>
+ 				) : null}
+@@ -438,6 +493,8 @@ function PersonComposer(props: ComposerProps & { readonly person: PersonId }) {
+ 			footed,
+ 			footers,
+ 			below,
++			compactStats,
++			statsOpen,
+ 			header,
+ 			noticeText,
+ 			closeNotice,
+diff --git a/plugins/transcript/contract.web.ts b/plugins/transcript/contract.web.ts
+index d15b11d..89e5a97 100644
+--- a/plugins/transcript/contract.web.ts
++++ b/plugins/transcript/contract.web.ts
+@@ -587,6 +587,8 @@ export type ToolCall = CardCall & {
+ 	 * (they are `diagnostics`).
+ 	 */
+ 	readonly output: string;
++	/** Unicode code points in the committed result's text, without images or diagnostics. */
++	readonly outputChars?: number;
+ 	/** Live `details()`, then the result's. */
+ 	readonly details?: JsonValue;
+ 	readonly images: readonly ShownImage[];
+diff --git a/plugins/transcript/detail-picker.tsx b/plugins/transcript/detail-picker.tsx
+index 5ba0f42..f4ef003 100644
+--- a/plugins/transcript/detail-picker.tsx
++++ b/plugins/transcript/detail-picker.tsx
+@@ -7,7 +7,7 @@ import {
+ 	type PreferenceControlProps,
+ 	usePreference,
+ } from "@earendil-works/pi-roam/v1/web/preferences";
+-import { type Detail, DetailLevel } from "./detail.ts";
++import { AndroidEnter, type Detail, DetailLevel } from "./detail.ts";
+ import { messages } from "./messages.ts";
+ 
+ const LEVELS: readonly Detail[] = [1, 2, 3, 4];
+@@ -26,3 +26,17 @@ export function DetailPicker(named: PreferenceControlProps) {
+ 		/>
+ 	);
+ }
++
++export function AndroidEnterPicker(named: PreferenceControlProps) {
++	const [value, set] = usePreference(AndroidEnter);
++	const { t } = useMessages(messages);
++	return (
++		<PreferenceChoice
++			data={{ "data-preference-choice": AndroidEnter.name }}
++			onPick={set}
++			options={[{ value: "send", label: t("send") }, { value: "newline", label: t("newLine") }] as const}
++			value={value}
++			{...named}
++		/>
++	);
++}
+diff --git a/plugins/transcript/detail.ts b/plugins/transcript/detail.ts
+index ae10382..8a8fd6c 100644
+--- a/plugins/transcript/detail.ts
++++ b/plugins/transcript/detail.ts
+@@ -22,3 +22,9 @@ export const DetailLevel = transcriptPlugin.preference<Detail>("detail", {
+ 	schema: oneOf(1, 2, 3, 4),
+ 	default: 2,
+ });
++
++export const AndroidEnter = transcriptPlugin.preference<"send" | "newline">("android-enter", {
++	version: 1,
++	schema: oneOf("send", "newline"),
++	default: "send",
++});
+diff --git a/plugins/transcript/messages.ts b/plugins/transcript/messages.ts
+index 69e7d28..028773d 100644
+--- a/plugins/transcript/messages.ts
++++ b/plugins/transcript/messages.ts
+@@ -94,6 +94,7 @@ export const messages = transcriptPlugin.messages({
+ 		working: "Working…",
+ 		thinking: "Thinking…",
+ 		steps: (count: number) => (count === 1 ? "1 step" : `${count} steps`),
++		outputChars: (count: number) => `${formatNumber(count)} ${count === 1 ? "char" : "chars"}`,
+ 		/** How long a step's call ran: milliseconds below a second, tenths below ten, then whole seconds and minutes. */
+ 		stepTime: (ms: number) =>
+ 			ms < 1000
+@@ -169,6 +170,8 @@ export const messages = transcriptPlugin.messages({
+ 		copy: "Copy",
+ 		/** The detail level in the person's own modal route: its group, its title, what it means and each level's name. */
+ 		detailGroup: "Transcript",
++		androidEnter: "Enter on Android",
++		newLine: "New line",
+ 		detail: "Detail level",
+ 		detailHint: "How much of each turn the transcript shows",
+ 		detailLevel: (level: number): string =>
+diff --git a/plugins/transcript/server.ts b/plugins/transcript/server.ts
+index 6a764bc..2b1e083 100644
+--- a/plugins/transcript/server.ts
++++ b/plugins/transcript/server.ts
+@@ -4,10 +4,10 @@ import { allow, constant, defineFacet, deny, Group, ShareList } from "@earendil-
+ import { callerKey, givesTo, SessionAccess } from "@earendil-works/pi-roam/v1/server";
+ import { Preferences } from "@earendil-works/pi-roam/v1/server/preferences";
+ import { ChatMember, NO_GROUP } from "./chat-member.ts";
+-import { DetailLevel } from "./detail.ts";
++import { AndroidEnter, DetailLevel } from "./detail.ts";
+ 
+ export default defineFacet((host, self) => {
+-	self.contribute(Preferences, [DetailLevel]);
++	self.contribute(Preferences, [DetailLevel, AndroidEnter]);
+ 	host.serve(
+ 		ChatMember,
+ 		({ session, thing }, _principal, { member, size }, self) => {
+diff --git a/plugins/transcript/steps-view.tsx b/plugins/transcript/steps-view.tsx
+index de5ffe6..ae47bb7 100644
+--- a/plugins/transcript/steps-view.tsx
++++ b/plugins/transcript/steps-view.tsx
+@@ -414,8 +414,8 @@ function CallItem(props: {
+ 			<Timeline.Trigger
+ 				icon={<CallIcon card={card} call={call} />}
+ 				end={
+-					failure === undefined && tool.durationMs === undefined ? undefined : (
+-						<StepEnd word={failure} negative durationMs={tool.durationMs} />
++					failure === undefined && tool.durationMs === undefined && tool.outputChars === undefined ? undefined : (
++						<StepEnd word={failure} negative durationMs={tool.durationMs} outputChars={tool.outputChars} />
+ 					)
+ 				}
+ 			>
+diff --git a/plugins/transcript/web.tsx b/plugins/transcript/web.tsx
+index 9cd01a2..7421f1b 100644
+--- a/plugins/transcript/web.tsx
++++ b/plugins/transcript/web.tsx
+@@ -57,8 +57,8 @@ import {
+ 	WorkingMark,
+ } from "./contract.web.ts";
+ import { ConversationModels } from "./conversation-model.ts";
+-import { DetailLevel } from "./detail.ts";
+-import { DetailPicker } from "./detail-picker.tsx";
++import { AndroidEnter, DetailLevel } from "./detail.ts";
++import { AndroidEnterPicker, DetailPicker } from "./detail-picker.tsx";
+ import { TranscriptDockView } from "./dock.tsx";
+ import { HandedSendsHold } from "./handed-sends.tsx";
+ import { FRAMES } from "./live-store.ts";
+@@ -162,6 +162,12 @@ export default defineFacet((host, self) => {
+ 	pageHold(self, DetailCommandHold);
+ 	// The sends handed over to the sessions they made, sent by the page: a send goes on when its composer goes.
+ 	pageHold(self, HandedSendsHold);
++	preferenceView(self, {
++		preference: AndroidEnter,
++		title: messages.message("androidEnter"),
++		group: messages.message("detailGroup"),
++		component: AndroidEnterPicker,
++	});
+ 	preferenceView(self, {
+ 		preference: DetailLevel,
+ 		title: messages.message("detail"),
